@@ -896,6 +896,16 @@ function saveProfile(token, data) {
       !birthday || /^\d{4}-\d{2}-\d{2}$/.test(birthday),
       "Nesprávné datum.",
     );
+    if (birthday) {
+      const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+      const earliest = String(Number(today.slice(0, 4)) - 100) + "-01-01";
+      const d = new Date(birthday + "T12:00:00Z");
+      require_(
+        !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === birthday &&
+        birthday >= earliest && birthday <= today,
+        "Datum narození musí být v rozmezí posledních 100 let až do dneška.",
+      );
+    }
     update_("Users", u, { name, birthday, avatar: image_(data.avatar) });
     return { ok: true };
   });
@@ -1461,11 +1471,14 @@ function saveEvent(token, data) {
       repeatYearly = !!data.repeatYearly,
       personId = str_(data.userId, 100);
     require_(name, "Název události je povinný.");
+    const eventDate = new Date(date + "T12:00:00Z");
     require_(
       /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-        !isNaN(new Date(date + "T12:00:00Z").getTime()),
+        !isNaN(eventDate.getTime()) && eventDate.toISOString().slice(0, 10) === date,
       "Nesprávné datum.",
     );
+    const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+    require_(date >= today, "Událost může být naplánovaná nejdříve na dnešek.");
     require_(!personId || member_(personId, gid), "Vybraná osoba není členem.");
     const v = {
       groupId: gid,

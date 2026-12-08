@@ -6870,3 +6870,77 @@ select:focus-visible {
   .app-shell .live-back { min-height: 44px; }
   .app-shell .live-inline-action { width: 100%; }
 }
+
+/* V7.7 – jednotné přihlášení a spolehlivý indikátor načítání */
+.live-login-card .v77-google-button-frame {
+  width: min(100%, 318px);
+  min-height: 48px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #fff;
+}
+.live-login-card .v77-google-button-frame .live-google {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.live-login-card .v77-google-button-frame iframe {
+  max-width: 100%;
+}
+.live-loading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.live-loading > .brand-mark { flex: 0 0 auto; }
+.live-spinner,
+.live-spinner.v77-auth-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 3px solid var(--line);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  line-height: 0;
+  font-size: 0;
+  vertical-align: middle;
+  animation: darkovnik-spin .75s linear infinite;
+}
+.v77-message-loading {
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+.v77-message-loading .live-spinner { width: 25px; height: 25px; }
+@media (prefers-reduced-motion: reduce) {
+  .live-spinner, .live-spinner.v77-auth-spinner { animation: none; }
+}
+
+/* Google přihlášení je renderované službou Google do iframe;
+   oříznout na skutečné pilulkové tlačítko bez bílé obdélníkové plochy. */
+.live-login-card .v77-google-button-frame {
+  width: min(100%, 288px);
+  padding: 0;
+  background: transparent;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.live-login-card .live-google { overflow: hidden; border-radius: 999px; }
+.live-login-card .live-google iframe { border-radius: 999px; }

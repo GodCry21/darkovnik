@@ -44,6 +44,16 @@ type ModalName =
   | "feedback"
   | "nickname"
   | null;
+// Datumy podle místního času, ne UTC (bez posunu dne kolem půlnoci).
+const localISODate = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const birthdayMinDate = () => {
+  const date = new Date();
+  const year = date.getFullYear() - 100;
+  // Přestupný den 29. 2. nepřevádíme mimo rozsah kalendáře.
+  return `${year}-01-01`;
+};
+
 const emptyGift = () => ({
   name: "",
   price: "",
@@ -645,7 +655,9 @@ function Login({
         </span>
         <h1>Dárkovník</h1>
         <p>Přání, dárky a překvapení na jednom místě.</p>
-        <div ref={ref} className="live-google" />
+        <div className="v77-google-button-frame">
+          <div ref={ref} className="live-google" aria-label="Přihlásit se pomocí Google" />
+        </div>
         {(error || problem) && (
           <p className="live-error" role="alert">
             {error || problem}
@@ -1128,7 +1140,7 @@ export default function LiveApp() {
         <span className="brand-mark">
           <I name="gift" />
         </span>
-        <span className="live-spinner" />
+        <span className="live-spinner v77-auth-spinner" aria-hidden="true" />
         <h2>
           {busy ? "Přihlašuji a načítám data…" : "Načítám tvůj Dárkovník…"}
         </h2>
@@ -2248,6 +2260,8 @@ export default function LiveApp() {
                           <input
                             type="date"
                             name="birthday"
+                            min={birthdayMinDate()}
+                            max={localISODate(new Date())}
                             defaultValue={data.profile.birthday || ""}
                           />
                         </Field>
@@ -3027,6 +3041,10 @@ export default function LiveApp() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (!eventDraft.date || eventDraft.date < localISODate(new Date())) {
+                setError("Událost musí mít dnešní nebo budoucí datum.");
+                return;
+              }
               mutate(
                 () => call("saveEvent", token, eventDraft),
                 () => setModal(null),
@@ -3047,6 +3065,7 @@ export default function LiveApp() {
               <input
                 required
                 type="date"
+                min={localISODate(new Date())}
                 value={eventDraft.date || ""}
                 onChange={(e) =>
                   setEventDraft((v: any) => ({ ...v, date: e.target.value }))
@@ -3192,15 +3211,20 @@ function LiveMessages({
     [draft, setDraft] = useState(""),
     [filter, setFilter] = useState(""),
     [busy, setBusy] = useState(false),
+    [loadingThreads, setLoadingThreads] = useState(true),
+    [loadingHistory, setLoadingHistory] = useState(false),
     [error, setError] = useState(""),
     [more, setMore] = useState(false);
   const refresh = useCallback(async () => {
+    setLoadingThreads(true);
     try {
       setThreads(await call("conversations", token));
       setError("");
       onUnread();
     } catch (e: any) {
       setError(e.message);
+    } finally {
+      setLoadingThreads(false);
     }
   }, [token, onUnread]);
   useEffect(() => {
@@ -3214,6 +3238,11 @@ function LiveMessages({
   }, [initialTarget]);
   const open = async (id: string, offset = 0) => {
     setBusy(true);
+    setLoadingHistory(true);
+    if (!offset) {
+      setSelected(id);
+      setHistory([]);
+    }
     try {
       const x: any = await call("conversationMessages", token, id, 50, offset);
       setHistory((old) => (offset ? [...x.messages, ...old] : x.messages));
@@ -3226,6 +3255,7 @@ function LiveMessages({
       setError(e.message);
     } finally {
       setBusy(false);
+      setLoadingHistory(false);
     }
   };
   const send = async (e: React.FormEvent) => {
@@ -3305,8 +3335,14 @@ function LiveMessages({
             onChange={(e) => setFilter(e.target.value)}
           />
         </label>
-        <div className="conversation-items">
-          {threads
+        <div className="conversation-items" aria-busy={loadingThreads}>
+          {loadingThreads && (
+            <div className="v77-message-loading" role="status" aria-live="polite">
+              <span className="live-spinner" aria-hidden="true" />
+              <span>Načítám konverzace…</span>
+            </div>
+          )}
+          {!loadingThreads && threads
             .filter((x) =>
               (x.recipientName + " " + x.giftName + " " + x.lastBody)
                 .toLowerCase()
@@ -3334,7 +3370,7 @@ function LiveMessages({
                 {c.unread > 0 && <b>{c.unread}</b>}
               </button>
             ))}
-          {threads.length === 0 && (
+          {!loadingThreads && threads.length === 0 && (
             <p className="live-pad">
               Žádné konverzace. Začni dotazem u přání nebo člena skupiny.
             </p>
@@ -3411,7 +3447,13 @@ function LiveMessages({
             {error}
           </div>
         )}
-        <div className="chat-body">
+        <div className="chat-body" aria-busy={loadingHistory}>
+          {loadingHistory && (
+            <div className="v77-message-loading" role="status" aria-live="polite">
+              <span className="live-spinner" aria-hidden="true" />
+              <span>Načítám zprávy…</span>
+            </div>
+          )}
           {target && (
             <div className="live-chat-intro">
               <I name="message" size={32} />
@@ -3422,7 +3464,7 @@ function LiveMessages({
               </p>
             </div>
           )}
-          {!target && !item && (
+          {!loadingHistory && !target && !item && (
             <div className="live-chat-intro">
               <I name="message" size={32} />
               <h3>Vyber konverzaci</h3>
