@@ -6772,3 +6772,101 @@ select:focus-visible {
   .live-member.member-card-v75 > .member-card-main { flex-wrap: nowrap; }
   .live-member .member-card-view { white-space: normal; text-align: right; max-width: 88px; }
 }
+
+
+/* V7.6 – jednotné zřetelné textové akce a návrat do skupiny */
+.app-shell .live-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 9px 14px;
+  margin: 0 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+  transition: background-color .15s, border-color .15s;
+}
+.app-shell .live-back:hover,
+.app-shell .live-back:focus-visible {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.app-shell .live-back svg { flex: 0 0 auto; }
+
+/* Akce u vlastních rezervací nejsou podtržený text, ale kompaktní tlačítka. */
+.app-shell .live-inline-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 37px;
+  margin-top: 10px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.app-shell .live-inline-action:hover { border-color: var(--primary); background: var(--primary-soft); }
+.app-shell .live-inline-action-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* Ostatní dříve nenápadné textové akce – jednotná viditelná plocha. */
+.app-shell .button-ghost,
+.app-shell .section-header button,
+.app-shell .live-error button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 650;
+  text-decoration: none;
+}
+.app-shell .button-ghost:hover,
+.app-shell .section-header button:hover,
+.app-shell .live-error button:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.app-shell .profile-avatar-upload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.app-shell .profile-avatar-upload:hover { background: var(--primary-soft); border-color: var(--primary); }
+@media (max-width: 480px) {
+  .app-shell .live-back { min-height: 44px; }
+  .app-shell .live-inline-action { width: 100%; }
+}

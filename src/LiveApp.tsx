@@ -575,7 +575,7 @@ function Product({
               onClick={() => onManage(r)}
             >
               {r.status === "purchased" ? "Nakoupeno" : "Rezervováno"} ·{" "}
-              {r.quantity} ks · Upravit
+              {r.quantity} ks <span className="live-inline-action-label">Upravit rezervaci <I name="chevron" size={14} /></span>
             </button>
           ))}
       </div>
@@ -1849,7 +1849,7 @@ export default function LiveApp() {
                           className="live-back"
                           onClick={() => selectPerson("")}
                         >
-                          ← Zpět ke skupině
+                          <I name="arrow" size={16} /> Zpět ke skupině
                         </button>
                         <GiftToolbar
                           search={giftSearch}
