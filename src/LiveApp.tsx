@@ -864,12 +864,16 @@ export default function LiveApp() {
     setBusy(true);
     setError("");
     try {
-      await fn();
+      const result = await fn();
       // Po změně dat nezobrazujeme dříve načtené tajné souhrny.
       setRevealedStatuses({});
       await refresh(token, true);
       after?.();
-      setNotice("Změny byly uloženy.");
+      setNotice(result?.emailSent === false
+        ? "Pozvánka byla vytvořena, ale e-mail se nepodařilo odeslat. Zkus ji poslat znovu."
+        : result?.emailSent === true
+          ? "Pozvánka byla vytvořena a e-mail odeslán."
+          : "Změny byly uloženy.");
       setTimeout(() => setNotice(""), 4000);
     } catch (e: any) {
       setError(e.message || "Uložení selhalo.");
@@ -1775,7 +1779,7 @@ export default function LiveApp() {
                             </button>
                           )}
                         </div>
-                        <SectionTitle title="Členové skupiny" />
+                        <SectionTitle title={"Členové skupiny" + (selectedGroup.role === "admin" && (selectedGroup.pendingInvites || []).length ? " · " + selectedGroup.pendingInvites.length + " čeká na přijetí" : "")} />
                         <div className="live-member-grid">
                           {selectedGroup.members.map((m: any) => (
                             <div key={m.id} className="panel live-member member-card-v75">
@@ -1842,6 +1846,32 @@ export default function LiveApp() {
                               )}
                             </div>
                           ))}
+                          {selectedGroup.role === "admin" &&
+                            (selectedGroup.pendingInvites || []).map((invite: any) => (
+                              <article key={"invite-" + invite.id} className="panel v81-pending-member">
+                                <div className="v81-pending-member-info">
+                                  <span className="v81-pending-avatar" aria-hidden="true"><I name="mail" size={19} /></span>
+                                  <div className="v81-pending-identity">
+                                    <strong>{invite.email}</strong>
+                                    <span className="v81-pending-status">Pozvánka čeká na přijetí</span>
+                                    <small>Po přihlášení se objeví mezi členy.</small>
+                                  </div>
+                                </div>
+                                <div className="v81-pending-actions">
+                                  <Btn variant="secondary" disabled={busy || offline}
+                                    onClick={() => mutate(() => call("resendInvite", token, invite.id))}>
+                                    Znovu poslat
+                                  </Btn>
+                                  <Btn variant="ghost" disabled={busy || offline}
+                                    onClick={() => {
+                                      if (window.confirm("Zrušit pozvánku pro " + invite.email + "?"))
+                                        mutate(() => call("cancelInvite", token, invite.id));
+                                    }}>
+                                    Zrušit pozvánku
+                                  </Btn>
+                                </div>
+                              </article>
+                            ))}
                         </div>
                         <SectionTitle title="Přání ostatních" />
                         <GiftToolbar
@@ -2951,7 +2981,7 @@ export default function LiveApp() {
         </Dialog>
       )}
       {modal === "groupSettings" && (
-        <Dialog title="Nastavení skupiny" onClose={() => setModal(null)}>
+        <Dialog title="Nastavení skupiny" wide onClose={() => setModal(null)}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -2961,80 +2991,61 @@ export default function LiveApp() {
               );
             }}
           >
-            <Field title="Název">
-              <input
-                required
-                minLength={2}
-                maxLength={100}
-                value={groupDraft.name || ""}
-                onChange={(e) =>
-                  setGroupDraft((v: any) => ({ ...v, name: e.target.value }))
-                }
-              />
-            </Field>
-            <Field title="Popis">
-              <textarea
-                maxLength={800}
-                value={groupDraft.description || ""}
-                onChange={(e) =>
-                  setGroupDraft((v: any) => ({
-                    ...v,
-                    description: e.target.value,
-                  }))
-                }
-              />
-            </Field>
-            {[
-              ["birthdaysEnabled", "Narozeniny"],
-              ["namedaysEnabled", "Jmeniny"],
-              ["easterEnabled", "Velikonoční pondělí"],
-            ].map(([key, label]) => (
-              <label key={key} className="live-toggle">
-                <input
-                  type="checkbox"
-                  checked={!!groupDraft[key]}
-                  onChange={(e) =>
-                    setGroupDraft((v: any) => ({
-                      ...v,
-                      [key]: e.target.checked,
-                    }))
-                  }
-                />
-                {label}
-              </label>
-            ))}
-            <fieldset className="live-checklist">
-              <legend>Významné svátky</legend>
-              {(data.holidayOptions || []).map((h: any) => {
-                const id = h.id || h.key;
-                return (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      checked={(groupDraft.holidaysSelected || []).includes(id)}
-                      onChange={(e) =>
-                        setGroupDraft((v: any) => ({
-                          ...v,
-                          holidaysSelected: e.target.checked
-                            ? [...(v.holidaysSelected || []), id]
-                            : (v.holidaysSelected || []).filter(
-                                (x: string) => x !== id,
-                              ),
-                        }))
-                      }
-                    />
-                    {h.name || h.title || id}
-                  </label>
-                );
-              })}
-            </fieldset>
-            <div className="live-form-actions">
-              <Btn variant="secondary" onClick={() => setModal(null)}>
-                Zrušit
-              </Btn>
-              <Btn type="submit" disabled={busy || offline}>
-                Uložit nastavení
-              </Btn>
+            <div className="v81-settings-grid">
+              <div className="v81-settings-basics">
+                <h3>Informace o skupině</h3>
+                <Field title="Název">
+                  <input required minLength={2} maxLength={100}
+                    value={groupDraft.name || ""}
+                    onChange={(e) => setGroupDraft((v: any) => ({ ...v, name: e.target.value }))} />
+                </Field>
+                <Field title="Popis">
+                  <textarea maxLength={800} rows={3}
+                    value={groupDraft.description || ""}
+                    onChange={(e) => setGroupDraft((v: any) => ({ ...v, description: e.target.value }))} />
+                </Field>
+                <h3>Automatické události</h3>
+                <div className="v81-settings-toggles">
+                  {([
+                    ["birthdaysEnabled", "Narozeniny"],
+                    ["namedaysEnabled", "Jmeniny"],
+                    ["easterEnabled", "Velikonoční pondělí"],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="live-toggle">
+                      <input type="checkbox" checked={!!groupDraft[key]}
+                        onChange={(e) => setGroupDraft((v: any) => ({ ...v, [key]: e.target.checked }))} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <fieldset className="v81-holiday-options">
+                <legend>Významné svátky</legend>
+                <p>Vyber svátky, které se budou zobrazovat v kalendáři skupiny.</p>
+                <div className="v81-holiday-grid">
+                  {(data.holidayOptions || []).map((h: any) => {
+                    const id = h.id || h.key;
+                    const checked = (groupDraft.holidaysSelected || []).includes(id);
+                    return (
+                      <label key={id} className={"v81-holiday-option" + (checked ? " is-selected" : "")}>
+                        <input type="checkbox" checked={checked}
+                          onChange={(e) => setGroupDraft((v: any) => ({
+                            ...v,
+                            holidaysSelected: e.target.checked
+                              ? [...(v.holidaysSelected || []), id]
+                              : (v.holidaysSelected || []).filter((x: string) => x !== id),
+                          }))} />
+                        <span className="v81-holiday-name">{h.name || h.title || id}</span>
+                        {h.date && <small>{h.date.slice(3)}.{h.date.slice(0,2)}.</small>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+            <div className="live-form-actions v81-settings-actions">
+              <Btn variant="secondary" onClick={() => setModal(null)}>Zrušit</Btn>
+              <Btn type="submit" disabled={busy || offline}>Uložit nastavení</Btn>
             </div>
           </form>
         </Dialog>
@@ -3078,8 +3089,8 @@ export default function LiveApp() {
               </Field>
             )}
             <p className="live-caption">
-              Pozvánka platí 30 dní. Člen se přidá při přihlášení stejným Google
-              účtem.
+              Pozvánka se okamžitě objeví ve skupině jako čekající. Mezi členy se
+              člověk přesune po prvním přihlášení. Platnost pozvánky je 30 dní.
             </p>
             <div className="live-form-actions">
               <Btn variant="secondary" onClick={() => setModal(null)}>
@@ -3090,32 +3101,6 @@ export default function LiveApp() {
               </Btn>
             </div>
           </form>
-          {(selectedGroup.pendingInvites || []).length > 0 && (
-            <div className="live-invites">
-              <h3>Čekající pozvánky</h3>
-              {selectedGroup.pendingInvites.map((i: any) => (
-                <div key={i.id}>
-                  <span>{i.email}</span>
-                  <Btn
-                    variant="ghost"
-                    onClick={() =>
-                      mutate(() => call("resendInvite", token, i.id))
-                    }
-                  >
-                    Znovu poslat
-                  </Btn>
-                  <Btn
-                    variant="ghost"
-                    onClick={() =>
-                      mutate(() => call("cancelInvite", token, i.id))
-                    }
-                  >
-                    Zrušit
-                  </Btn>
-                </div>
-              ))}
-            </div>
-          )}
         </Dialog>
       )}
       {modal === "shares" && selectedGroup && (
