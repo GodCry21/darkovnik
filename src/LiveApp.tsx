@@ -3166,6 +3166,22 @@ export default function LiveApp() {
       )}
       {modal === "alerts" && (
         <Dialog title="Oznámení" onClose={() => setModal(null)}>
+          {alerts.some((a) => !a.readAt) && (
+            <div className="v78-alert-toolbar">
+              <span>{alerts.filter((a) => !a.readAt).length} nepřečtených</span>
+              <Btn
+                variant="secondary"
+                disabled={offline || busy}
+                onClick={() => mutate(
+                  () => call("markAllAlertsRead", token),
+                  undefined,
+                  "Označuji oznámení jako přečtená…",
+                )}
+              >
+                <I name="check" /> Označit vše jako přečtené
+              </Btn>
+            </div>
+          )}
           <div className="live-alert-list">
             {alerts.length ? (
               alerts.map((a) => (
@@ -3215,10 +3231,15 @@ function LiveMessages({
     [loadingHistory, setLoadingHistory] = useState(false),
     [error, setError] = useState(""),
     [more, setMore] = useState(false);
+  const threadLoaded = useRef(false);
+  const historyCache = useRef(new Map<string, any[]>());
+  const activeRequest = useRef(0);
   const refresh = useCallback(async () => {
-    setLoadingThreads(true);
+    if (!threadLoaded.current) setLoadingThreads(true);
     try {
-      setThreads(await call("conversations", token));
+      const updated = await call("conversations", token);
+      setThreads(updated);
+      threadLoaded.current = true;
       setError("");
       onUnread();
     } catch (e: any) {
@@ -3237,25 +3258,37 @@ function LiveMessages({
     }
   }, [initialTarget]);
   const open = async (id: string, offset = 0) => {
-    setBusy(true);
-    setLoadingHistory(true);
+    // Historie se zobrazuje okamžitě při opětovném otevření; síť ji obnovuje na pozadí.
+    const requestId = ++activeRequest.current;
+    const cached = historyCache.current.get(id);
     if (!offset) {
       setSelected(id);
-      setHistory([]);
+      setTarget(null);
+      setHistory(cached || []);
     }
+    setBusy(true);
+    setLoadingHistory(!offset && !cached);
     try {
       const x: any = await call("conversationMessages", token, id, 50, offset);
-      setHistory((old) => (offset ? [...x.messages, ...old] : x.messages));
+      if (requestId !== activeRequest.current) return;
+      const updated = offset
+        ? [...x.messages, ...(historyCache.current.get(id) || [])]
+        : x.messages;
+      historyCache.current.set(id, updated);
+      setHistory(updated);
       setSelected(id);
       setTarget(null);
       setMore(x.hasMore);
       setError("");
-      await refresh();
+      // Obnovení seznamu neskrývá již vykreslené konverzace.
+      void refresh();
     } catch (e: any) {
-      setError(e.message);
+      if (requestId === activeRequest.current) setError(e.message);
     } finally {
-      setBusy(false);
-      setLoadingHistory(false);
+      if (requestId === activeRequest.current) {
+        setBusy(false);
+        setLoadingHistory(false);
+      }
     }
   };
   const send = async (e: React.FormEvent) => {
@@ -3391,6 +3424,7 @@ function LiveMessages({
           <button
             className="mobile-back live-icon"
             onClick={() => {
+              activeRequest.current++;
               setSelected("");
               setTarget(null);
               onClearTarget();
@@ -3448,7 +3482,7 @@ function LiveMessages({
           </div>
         )}
         <div className="chat-body" aria-busy={loadingHistory}>
-          {loadingHistory && (
+          {loadingHistory && history.length === 0 && (
             <div className="v77-message-loading" role="status" aria-live="polite">
               <span className="live-spinner" aria-hidden="true" />
               <span>Načítám zprávy…</span>

@@ -6944,3 +6944,9 @@ select:focus-visible {
 }
 .live-login-card .live-google { overflow: hidden; border-radius: 999px; }
 .live-login-card .live-google iframe { border-radius: 999px; }
+
+/* V7.8 – hromadné označení oznámení */
+.v78-alert-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding: 3px 0 14px; border-bottom:1px solid var(--line); }
+.v78-alert-toolbar > span { color:var(--text-muted); font-size:12px; }
+.v78-alert-toolbar .button { min-height:38px; white-space:normal; text-align:center; }
+@media (max-width:480px) { .v78-alert-toolbar { align-items:stretch; flex-direction:column; } .v78-alert-toolbar .button { width:100%; } }
