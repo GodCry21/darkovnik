@@ -664,6 +664,7 @@ export default function LiveApp() {
   const [firstLoad, setFirstLoad] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState("Ukládám změny…");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [screen, setScreen] = useState<Screen>("overview");
@@ -832,11 +833,12 @@ export default function LiveApp() {
       setFirstLoad(false);
     }
   }, []);
-  const mutate = async (fn: () => Promise<any>, after?: () => void) => {
+  const mutate = async (fn: () => Promise<any>, after?: () => void, actionLabel = "Ukládám změny…") => {
     if (offline) {
       setError("Bez připojení nelze ukládat změny.");
       return;
     }
+    setPendingAction(actionLabel);
     setBusy(true);
     setError("");
     try {
@@ -1136,6 +1138,15 @@ export default function LiveApp() {
     );
   return (
     <div className="app-shell">
+      {busy && data && (
+        <div className="v7-save-overlay" role="status" aria-live="polite" aria-busy="true">
+          <div className="v7-save-dialog panel">
+            <span className="live-spinner" aria-hidden="true" />
+            <strong>{pendingAction}</strong>
+            <span>Prosím neobnovuj stránku, změnu právě ukládáme.</span>
+          </div>
+        </div>
+      )}
       <a href="#main-content" className="skip-link">
         Přeskočit na obsah
       </a>
@@ -1506,13 +1517,13 @@ export default function LiveApp() {
                 {revealMode && (
                   <div className="reveal-info" role="status">
                     <I name="eye" size={19}/>
-                    <span><strong>Režim kontroly je zapnutý.</strong> Vyber kartu přání, jehož rezervace chceš zobrazit. Ostatní zůstávají skrytá.</span>
+                    <span><strong>Režim kontroly je zapnutý.</strong> Vyber kartu aktuálního nebo již obdrženého přání. Zobrazí se jeho rezervace a nákupy, ostatní zůstanou skryté.</span>
                     <button type="button" onClick={closeRevealMode}>Ukončit</button>
                   </div>
                 )}
                 <div className="product-grid">
                   {own
-                    .filter(g=>wishFilter==='done'?Number(g.receivedQuantity)>=Number(g.quantity):Number(g.receivedQuantity)<Number(g.quantity))
+                    .filter(g=>wishFilter==='all'||(wishFilter==='done'?Number(g.receivedQuantity)>=Number(g.quantity):Number(g.receivedQuantity)<Number(g.quantity)))
                     .filter(g=> !ownQuery.trim() || [g.name,g.notes].some(v=>String(v||'').toLocaleLowerCase('cs-CZ').includes(ownQuery.trim().toLocaleLowerCase('cs-CZ'))))
                     .filter(g=>ownPriority==='all'||String(g.priority||'none')===ownPriority)
                     .sort((a,b)=>{
@@ -1546,7 +1557,7 @@ export default function LiveApp() {
                           onEdit={() => newGift(g)}
                           onReceive={() => {
                             if(Number(g.quantity)===1) {
-                              mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1));
+                              mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1),undefined,'Ukládám obdržený dárek…');
                             } else {
                               setCurrent(g);
                               setQuantity(Number(g.receivedQuantity)||0);
@@ -1847,7 +1858,7 @@ export default function LiveApp() {
                               groups={groups}
                               onEdit={() => newGift(g)}
                               onReceive={() => {
-                                if(Number(g.quantity)===1)mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1));
+                                if(Number(g.quantity)===1)mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1),undefined,'Ukládám obdržený dárek…');
                                 else {setCurrent(g);setQuantity(Number(g.receivedQuantity)||0);setModal('received');}
                               }}
                               onReserve={() => openReservation(g)}
@@ -2246,7 +2257,7 @@ export default function LiveApp() {
           <p>Upravuješ přezdívku pro {nicknameMember.name} ve skupině {selectedGroup?.name}. Jméno v profilu se nezmění.</p>
           <Field title="Přezdívka"><input value={nicknameDraft} maxLength={50} placeholder={nicknameMember.name} onChange={e=>setNicknameDraft(e.target.value)}/></Field>
           <div className="live-form-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Zrušit</Btn>
-            <Btn disabled={busy||offline} onClick={()=>mutate(()=>call('setGroupNickname',token,groupId,nicknameMember.id,nicknameDraft),()=>setModal(null))}>Uložit</Btn></div>
+            <Btn disabled={busy||offline} onClick={()=>mutate(()=>call('setGroupNickname',token,groupId,nicknameMember.id,nicknameDraft),()=>setModal(null),'Ukládám přezdívku…')}>Uložit</Btn></div>
         </Dialog>
       )}
       {modal==='feedback' && (
@@ -2661,6 +2672,7 @@ export default function LiveApp() {
                 mutate(
                   () => call("markReceived", token, current.id, quantity),
                   () => setModal(null),
+                  'Ukládám obdržený dárek…',
                 )
               }
             >

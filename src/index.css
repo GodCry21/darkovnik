@@ -6249,3 +6249,10 @@ select:focus-visible {
 @media(max-width:750px){.v7-own-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.v7-own-tools label:first-child{grid-column:1/-1}}
 
 .v7-received-card{opacity:.82}.v7-received-card .product-card{border-color:var(--primary);background:color-mix(in srgb,var(--primary-soft) 26%,var(--surface))}.v7-received-card .product-content:before{content:"Obdrženo";display:block;width:fit-content;margin-bottom:5px;border-radius:5px;padding:4px 8px;background:var(--primary-soft);color:var(--primary);font-size:11px;font-weight:700}
+
+/* V7 hotfix: potvrzení zápisů s viditelnou odezvou */
+.v7-save-overlay{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:20px;background:rgba(15,22,18,.48);backdrop-filter:blur(2px)}
+.v7-save-dialog{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;width:min(100%,360px);padding:30px 24px;color:var(--text);background:var(--surface)}
+.v7-save-dialog .live-spinner{width:30px;height:30px;border-width:3px}
+.v7-save-dialog strong{font-size:16px}
+.v7-save-dialog span:last-child{font-size:12px;line-height:1.5;color:var(--text-muted)}
