@@ -2235,9 +2235,9 @@ export default function LiveApp() {
                       <p>
                         Odhlášením ukončíš aktuální relaci na tomto zařízení.
                       </p>
-                      <Btn variant="secondary" onClick={logout}>
+                      <button type="button" className="v7-danger-action" onClick={logout}>
                         Odhlásit se
-                      </Btn>
+                      </button>
                     </section>
                   </div>
                 </div>
@@ -2305,7 +2305,7 @@ export default function LiveApp() {
                       type="url"
                       value={draft.url}
                       onChange={(e) =>
-                        setDraft((d: any) => ({ ...d, url: e.target.value }))
+                        setDraft((d: any) => ({ ...d, url: e.target.value, exactProduct: e.target.value.trim() ? d.exactProduct : false }))
                       }
                       placeholder="https://obchod.cz/produkt"
                     />
@@ -2340,6 +2340,20 @@ export default function LiveApp() {
                     </Btn>
                   </div>
                 </Field>
+                <label className={"v7-exact-choice" + (!String(draft.url || "").trim() ? " is-disabled" : "") }>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(String(draft.url || "").trim()) && bool(draft.exactProduct)}
+                    disabled={!String(draft.url || "").trim()}
+                    onChange={(e) => setDraft((d: any) => ({ ...d, exactProduct: e.target.checked }))}
+                  />
+                  <span>
+                    <strong>Chci přesně produkt z tohoto odkazu</strong>
+                    <small>{String(draft.url || "").trim()
+                      ? "Bez zaškrtnutí je odkaz pouze pro inspiraci."
+                      : "Nejdřív vlož odkaz na produkt."}</small>
+                  </span>
+                </label>
                 <Field title="Název přání *">
                   <input
                     required
@@ -2351,65 +2365,6 @@ export default function LiveApp() {
                     }
                   />
                 </Field>
-                <div className="wish-inline-fields">
-                  <Field title="Cena (Kč) – nepovinná">
-                    <div className="wish-price">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={draft.price}
-                        placeholder="0"
-                        onChange={(e) => {
-                          const v = e.target.value.replace(/[^0-9,.]/g, "");
-                          if (/^\d*(?:[.,]\d{0,2})?$/.test(v))
-                            setDraft((d: any) => ({ ...d, price: v }));
-                        }}
-                      />
-                      <span>Kč</span>
-                    </div>
-                  </Field>
-                  <Field title="Počet kusů">
-                    <Qty
-                      value={Number(draft.quantity)}
-                      onChange={(v) =>
-                        setDraft((d: any) => ({ ...d, quantity: v }))
-                      }
-                    />
-                  </Field>
-                </div>
-                <label className="v7-exact-choice">
-                  <input type="checkbox" checked={bool(draft.exactProduct)} onChange={e=>setDraft((d:any)=>({...d,exactProduct:e.target.checked}))}/>
-                  <span><strong>Chci přesně tento produkt</strong><small>Jinak je odkaz jen pro inspiraci a můžeš dostat podobný dárek.</small></span>
-                </label>
-                <Field title="Priorita">
-                  <select
-                    value={draft.priority || "none"}
-                    onChange={(e) =>
-                      setDraft((d: any) => ({ ...d, priority: e.target.value }))
-                    }
-                  >
-                    <option value="none">Bez priority</option>
-                    <option value="low">Nízká</option>
-                    <option value="medium">Střední</option>
-                    <option value="high">Vysoká</option>
-                  </select>
-                </Field>
-                <Field title="Poznámka">
-                  <textarea
-                    maxLength={1000}
-                    rows={4}
-                    value={draft.notes || ""}
-                    onChange={(e) =>
-                      setDraft((d: any) => ({ ...d, notes: e.target.value }))
-                    }
-                    placeholder="Barva, velikost nebo cokoliv, co pomůže s výběrem…"
-                  />
-                  <small className="wish-counter">
-                    {(draft.notes || "").length}/1000
-                  </small>
-                </Field>
-              </div>
-              <div className="wish-form-side">
                 <div className="wish-image-field">
                   <span className="wish-section-label">Obrázek produktu</span>
                   <label className="wish-upload-zone">
@@ -2461,6 +2416,61 @@ export default function LiveApp() {
                     Obrázek převedeme do WebP, výsledná velikost nejvýše 8 MB.
                   </p>
                 </div>
+                <div className="wish-inline-fields">
+                  <Field title="Cena (Kč) – nepovinná">
+                    <div className="wish-price">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={draft.price}
+                        placeholder="0"
+                        onChange={(e) => {
+                          const v = e.target.value.replace(/[^0-9,.]/g, "");
+                          if (/^\d*(?:[.,]\d{0,2})?$/.test(v))
+                            setDraft((d: any) => ({ ...d, price: v }));
+                        }}
+                      />
+                      <span>Kč</span>
+                    </div>
+                  </Field>
+                  <Field title="Počet kusů">
+                    <Qty
+                      value={Number(draft.quantity)}
+                      onChange={(v) =>
+                        setDraft((d: any) => ({ ...d, quantity: v }))
+                      }
+                    />
+                  </Field>
+                </div>
+                <Field title="Priorita">
+                  <select
+                    value={draft.priority || "none"}
+                    onChange={(e) =>
+                      setDraft((d: any) => ({ ...d, priority: e.target.value }))
+                    }
+                  >
+                    <option value="none">Bez priority</option>
+                    <option value="low">Nízká</option>
+                    <option value="medium">Střední</option>
+                    <option value="high">Vysoká</option>
+                  </select>
+                </Field>
+                <Field title="Poznámka">
+                  <textarea
+                    maxLength={1000}
+                    rows={4}
+                    value={draft.notes || ""}
+                    onChange={(e) =>
+                      setDraft((d: any) => ({ ...d, notes: e.target.value }))
+                    }
+                    placeholder="Barva, velikost nebo cokoliv, co pomůže s výběrem…"
+                  />
+                  <small className="wish-counter">
+                    {(draft.notes || "").length}/1000
+                  </small>
+                </Field>
+              </div>
+              <div className="wish-form-side">
                 <fieldset className="wish-share-list">
                   <legend>Sdílet se skupinami</legend>
                   <p className="live-caption">Vyber, kdo toto přání uvidí.</p>
@@ -2497,18 +2507,20 @@ export default function LiveApp() {
             </div>
             <div className="wish-form-footer">
               {current && (
-                <Btn
-                  variant="ghost"
+                <button
+                  type="button"
+                  className="v7-danger-action wish-delete-action"
+                  disabled={busy || offline}
                   onClick={() => {
-                    if (window.confirm("Opravdu smazat přání?"))
+                    if (window.confirm("Opravdu smazat přání? Tuto akci nelze vrátit."))
                       mutate(
                         () => call("deleteGift", token, current.id),
                         () => setModal(null),
                       );
                   }}
                 >
-                  Smazat
-                </Btn>
+                  Smazat přání
+                </button>
               )}
               <Btn variant="ghost" onClick={() => setModal(null)}>
                 Zrušit

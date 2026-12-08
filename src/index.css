@@ -6489,3 +6489,137 @@ select:focus-visible {
   .app-shell .gift-toolbar > .gift-search { grid-column: auto; }
   .app-shell .live-calendar-controls > h2 { font-size: 16px; }
 }
+
+/* Dárkovník V7.3 – editace přání a profil */
+/* Jedna souvislá sekce: odkaz + rozhodnutí, zda je produkt přesně určen. */
+.app-shell .wish-form-grid {
+  grid-template-columns: minmax(0, 1.15fr) minmax(245px, .75fr);
+  gap: clamp(18px, 2.8vw, 32px);
+}
+.app-shell .wish-form-main { gap: 18px; }
+.app-shell .wish-form-side { gap: 14px; align-self: stretch; }
+.app-shell .wish-form-main > .wish-image-field { margin: 0; min-width: 0; }
+.app-shell .wish-form-main .wish-upload-zone {
+  height: 190px;
+  width: 100%;
+  min-height: 0;
+  border-radius: 10px;
+}
+.app-shell .wish-form-main .wish-upload-zone img { width: 100%; height: 100%; object-fit: contain; }
+.app-shell .wish-form-main .wish-image-field .live-caption { margin: 7px 0 0; }
+.app-shell .wish-form-side .wish-share-list { width: 100%; margin-top: 0; }
+.app-shell .wish-share-list legend { font-size: 15px; font-weight: 700; }
+.app-shell .wish-share-list > p { margin: 4px 0 14px; }
+.app-shell .wish-share-list > label { min-height: 62px; }
+
+/* Volba přesného produktu je pevně u URL, bez odkazu je nedostupná. */
+.app-shell .v7-exact-choice {
+  margin: -8px 0 2px;
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 36%, var(--line));
+  border-radius: 10px;
+  padding: 14px;
+  align-items: center;
+}
+.app-shell .v7-exact-choice strong { font-size: 13px; }
+.app-shell .v7-exact-choice.is-disabled {
+  background: var(--surface-muted);
+  border-color: var(--line);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+.app-shell .v7-exact-choice.is-disabled input { cursor: not-allowed; }
+.app-shell .v7-exact-choice.is-disabled strong { color: var(--text-muted); }
+
+/* Množství: jasně oddělené a dostatečně velké dotykové cíle. */
+.app-shell .wish-inline-fields .quantity-control {
+  display: grid;
+  grid-template-columns: 44px minmax(42px, 1fr) 44px;
+  gap: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 178px;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.app-shell .wish-inline-fields .quantity-control button {
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--primary);
+  background: var(--surface-muted);
+  font-size: 23px;
+  font-weight: 600;
+  border: 0;
+}
+.app-shell .wish-inline-fields .quantity-control button:first-child { border-right: 1px solid var(--line); }
+.app-shell .wish-inline-fields .quantity-control button:last-child { border-left: 1px solid var(--line); }
+.app-shell .wish-inline-fields .quantity-control button:hover:not(:disabled) { background: var(--primary-soft); }
+.app-shell .wish-inline-fields .quantity-control button:disabled { opacity: .35; }
+.app-shell .wish-inline-fields .quantity-control input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0;
+  padding: 0 3px;
+  font-size: 15px;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.app-shell .wish-inline-fields .quantity-control input::-webkit-outer-spin-button,
+.app-shell .wish-inline-fields .quantity-control input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Destruktivní akce nikdy nevypadají jako neutrální navigační tlačítka. */
+.app-shell .v7-danger-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid #bc655a;
+  border-radius: 9px;
+  background: transparent;
+  color: #b35346;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.app-shell .v7-danger-action:hover:not(:disabled) { background: #faeae7; color: #963b31; }
+.dark .app-shell .v7-danger-action { border-color: #df8c7f; color: #efab9f; }
+.dark .app-shell .v7-danger-action:hover:not(:disabled) { background: #47302e; }
+.app-shell .wish-delete-action { margin-right: auto; }
+.app-shell .profile-right > .profile-detail:last-child { border-color: color-mix(in srgb, #bc655a 40%, var(--line)); }
+.app-shell .profile-right > .profile-detail:last-child > h2 { color: #b35346; }
+.dark .app-shell .profile-right > .profile-detail:last-child > h2 { color: #efab9f; }
+.app-shell .wish-form-footer { gap: 10px; }
+
+/* Profil: příjemně vyvážený dvousloupcový layout. */
+.app-shell .profile-redesign { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.app-shell .profile-left, .app-shell .profile-right { min-width: 0; }
+.app-shell .profile-summary, .app-shell .profile-detail { padding: clamp(18px, 2vw, 25px); }
+.app-shell .profile-detail .button, .app-shell .profile-detail .v7-danger-action { width: auto; }
+
+@media (max-width: 1060px) {
+  .app-shell .wish-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .wish-form-side { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .app-shell .wish-form-main .wish-upload-zone { height: 175px; }
+}
+@media (max-width: 800px) {
+  .app-shell .profile-redesign { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .app-shell .wish-form-footer { flex-wrap: wrap; }
+  .app-shell .wish-form-footer .wish-delete-action { margin-right: auto; }
+  .app-shell .wish-form-main .wish-upload-zone { height: 155px; }
+  .app-shell .wish-inline-fields .quantity-control { max-width: 100%; }
+  .app-shell .v7-exact-choice { padding: 12px; }
+}
