@@ -27,7 +27,8 @@ type Screen =
   | "groups"
   | "calendar"
   | "messages"
-  | "profile";
+  | "profile"
+  | "feedback";
 type ModalName =
   | "gift"
   | "reserve"
@@ -61,6 +62,7 @@ const NAV: [Screen, string, string][] = [
   ["calendar", "Kalendář", "calendar"],
   ["messages", "Zprávy", "message"],
   ["profile", "Profil", "user"],
+  ["feedback", "Nápady", "lightbulb"],
 ];
 const stateTag = (p: any) =>
   p === "high"
@@ -1735,50 +1737,59 @@ export default function LiveApp() {
                         <SectionTitle title="Členové skupiny" />
                         <div className="live-member-grid">
                           {selectedGroup.members.map((m: any) => (
-                            <div key={m.id} className="panel live-member">
-                              <button onClick={() => selectPerson(m.id)}>
+                            <div key={m.id} className="panel live-member member-card-v75">
+                              <button
+                                type="button"
+                                className="member-card-main"
+                                onClick={() => selectPerson(m.id)}
+                                aria-label={`Zobrazit přání: ${m.nickname || m.name}`}
+                              >
                                 <Avatar name={m.nickname || m.name} avatar={m.avatar} />
-                                <span>
-                                  <strong>
-                                    {m.nickname || m.name}
-                                    {m.id === data.profile.id ? " (ty)" : ""}
-                                  </strong>
-                                  {m.nickname && <small className="v7-legal-name">{m.name}</small>}
-                                  <small>
-                                    {m.role === "admin"
-                                      ? "Administrátor"
-                                      : "Člen"}
-                                  </small>
+                                <span className="member-card-identity">
+                                  <strong>{m.nickname || m.name}{m.id === data.profile.id ? " (ty)" : ""}</strong>
+                                  {m.nickname && <small className="member-card-realname">{m.name}</small>}
+                                  <small className="member-card-role">{m.role === "admin" ? "Administrátor" : "Člen"}</small>
                                 </span>
-                                <span className="member-view-label">
-                                  Zobrazit přání <I name="chevron" size={14} />
+                                <span className="member-card-view">
+                                  Zobrazit přání <I name="chevron" size={15} />
                                 </span>
                               </button>
-                              {(m.id===data.profile.id || selectedGroup.role==='admin') && (
-                                <button type="button" className="v7-nickname-link" onClick={()=>{
-                                  setNicknameMember(m);setNicknameDraft(m.nickname||'');setModal('nickname');
-                                }}>Upravit přezdívku</button>
+                              {(m.id === data.profile.id || selectedGroup.role === "admin" ||
+                                (selectedGroup.ownerId === data.profile.id && m.id !== data.profile.id)) && (
+                                <div className="member-card-controls">
+                                  {(m.id === data.profile.id || selectedGroup.role === "admin") && (
+                                    <button
+                                      type="button"
+                                      className="member-card-nickname"
+                                      onClick={() => {
+                                        setNicknameMember(m);
+                                        setNicknameDraft(m.nickname || "");
+                                        setModal("nickname");
+                                      }}
+                                    >
+                                      <I name="user" size={15} />
+                                      {m.nickname ? "Změnit přezdívku" : "Nastavit přezdívku"}
+                                    </button>
+                                  )}
+                                  {selectedGroup.ownerId === data.profile.id && m.id !== data.profile.id && (
+                                    <label className="member-card-role-control">
+                                      <span>Role ve skupině</span>
+                                      <select
+                                        aria-label={`Role člena ${m.nickname || m.name}`}
+                                        value={m.role}
+                                        onChange={(e) =>
+                                          mutate(() =>
+                                            call("setRole", token, groupId, m.id, e.target.value),
+                                          )
+                                        }
+                                      >
+                                        <option value="member">Člen</option>
+                                        <option value="admin">Administrátor</option>
+                                      </select>
+                                    </label>
+                                  )}
+                                </div>
                               )}
-                              {selectedGroup.ownerId === data.profile.id &&
-                                m.id !== data.profile.id && (
-                                  <select
-                                    value={m.role}
-                                    onChange={(e) =>
-                                      mutate(() =>
-                                        call(
-                                          "setRole",
-                                          token,
-                                          groupId,
-                                          m.id,
-                                          e.target.value,
-                                        ),
-                                      )
-                                    }
-                                  >
-                                    <option value="member">Člen</option>
-                                    <option value="admin">Administrátor</option>
-                                  </select>
-                                )}
                             </div>
                           ))}
                         </div>
@@ -2050,6 +2061,47 @@ export default function LiveApp() {
                 onUnread={loadUnread}
               />
             )}
+            {screen === "feedback" && (
+              <>
+                <Header
+                  eyebrow="POMÁHEJ VYLEPŠOVAT DÁRKOVNÍK"
+                  title="Nápad nebo problém?"
+                  description="Napiš nám, co v aplikaci zlepšit nebo co nefunguje."
+                />
+                <section className="panel v74-feedback-page">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      mutate(
+                        () => call("sendFeedback", token, feedbackKind, feedbackBody),
+                        () => { setFeedbackBody(""); setFeedbackKind("idea"); },
+                        "Odesílám zpětnou vazbu…",
+                      );
+                    }}
+                  >
+                    <Field title="Typ zprávy">
+                      <select value={feedbackKind} onChange={(e) => setFeedbackKind(e.target.value)}>
+                        <option value="idea">Nápad na vylepšení</option>
+                        <option value="bug">Nahlásit problém</option>
+                        <option value="other">Ostatní</option>
+                      </select>
+                    </Field>
+                    <Field title="Tvoje zpráva">
+                      <textarea
+                        required minLength={5} maxLength={2000} rows={6}
+                        value={feedbackBody}
+                        onChange={(e) => setFeedbackBody(e.target.value)}
+                        placeholder="Popiš svůj nápad nebo problém…"
+                      />
+                    </Field>
+                    <p className="live-caption">Zpráva není anonymní. Dostane ji pouze provozovatel Dárkovníku.</p>
+                    <div className="live-form-actions">
+                      <Btn type="submit" disabled={busy || offline || feedbackBody.trim().length < 5}>Odeslat zprávu</Btn>
+                    </div>
+                  </form>
+                </section>
+              </>
+            )}
             {screen === "profile" && (
               <>
                 <Header
@@ -2224,11 +2276,6 @@ export default function LiveApp() {
                         })}
                       </div>
                       <Btn disabled={busy||offline||!mailDraft} onClick={()=>mutate(()=>call('saveEmailPreferences',token,mailDraft),()=>setMailDraft(null))}>Uložit upozornění</Btn>
-                    </section>
-                    <section className="panel profile-detail">
-                      <h2><I name="message" /> Nápad nebo problém?</h2>
-                      <p>Pomoz nám Dárkovník zlepšit. Zpráva se odešle provozovateli aplikace.</p>
-                      <Btn variant="secondary" onClick={()=>{setFeedbackKind('idea');setFeedbackBody('');setModal('feedback');}}>Napsat zpětnou vazbu</Btn>
                     </section>
                     <section className="panel profile-detail">
                       <h2>Účet</h2>
