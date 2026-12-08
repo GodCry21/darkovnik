@@ -43,6 +43,9 @@ type ModalName =
   | "revealConfirm"
   | "feedback"
   | "nickname"
+  | "leaveGroup"
+  | "removeGroupMember"
+  | "dissolveGroup"
   | null;
 // Datumy podle místního času, ne UTC (bez posunu dne kolem půlnoci).
 const localISODate = (date: Date) =>
@@ -733,6 +736,11 @@ export default function LiveApp() {
   const [savingImage, setSavingImage] = useState(false);
   const [nicknameMember, setNicknameMember] = useState<any>(null);
   const [nicknameDraft, setNicknameDraft] = useState("");
+  const [groupDangerStep, setGroupDangerStep] = useState(1);
+  const [groupDangerConfirm, setGroupDangerConfirm] = useState("");
+  const [groupSuccessorId, setGroupSuccessorId] = useState("");
+  const [memberToRemove, setMemberToRemove] = useState<any>(null);
+
   const [feedbackKind,setFeedbackKind] = useState("idea");
   const [feedbackBody,setFeedbackBody] = useState("");
   const [mailDraft,setMailDraft] = useState<Record<string,boolean>|null>(null);
@@ -1745,6 +1753,27 @@ export default function LiveApp() {
                               </Btn>
                             </>
                           )}
+                          <Btn
+                            variant="secondary"
+                            onClick={() => {
+                              setGroupDangerStep(1); setGroupSuccessorId("");
+                              setGroupDangerConfirm(""); setModal("leaveGroup");
+                            }}
+                          >
+                            Opustit skupinu
+                          </Btn>
+                          {selectedGroup.role === "admin" && (
+                            <button
+                              type="button"
+                              className="v8-danger-button"
+                              onClick={() => {
+                                setGroupDangerStep(1); setGroupDangerConfirm("");
+                                setModal("dissolveGroup");
+                              }}
+                            >
+                              Rozpustit skupinu
+                            </button>
+                          )}
                         </div>
                         <SectionTitle title="Členové skupiny" />
                         <div className="live-member-grid">
@@ -1781,6 +1810,15 @@ export default function LiveApp() {
                                     >
                                       <I name="user" size={15} />
                                       {m.nickname ? "Změnit přezdívku" : "Nastavit přezdívku"}
+                                    </button>
+                                  )}
+                                  {selectedGroup.role === "admin" && m.id !== data.profile.id && m.id !== selectedGroup.ownerId && (
+                                    <button
+                                      type="button"
+                                      className="v8-member-remove"
+                                      onClick={() => {setMemberToRemove(m);setGroupDangerStep(1);setModal("removeGroupMember");}}
+                                    >
+                                      Odebrat ze skupiny
                                     </button>
                                   )}
                                   {selectedGroup.ownerId === data.profile.id && m.id !== data.profile.id && (
@@ -2323,6 +2361,94 @@ export default function LiveApp() {
           </button>
         ))}
       </nav>
+      {modal === "leaveGroup" && selectedGroup && (
+        <Dialog title="Opustit skupinu" onClose={() => setModal(null)}>
+          {groupDangerStep === 1 ? (
+            <div className="v8-danger-dialog">
+              <p>Chystáš se opustit skupinu <strong>{selectedGroup.name}</strong>.</p>
+              <p>Přestaneš vidět její přání a události. Tvoje přání v osobním seznamu zůstanou, ale přestanou být v této skupině sdílená. Rezervace navázané na tvoje členství se zruší.</p>
+              {selectedGroup.ownerId === data.profile.id && selectedGroup.members.length > 1 && (
+                <Field title="Předej správu skupiny">
+                  <select value={groupSuccessorId} onChange={e => setGroupSuccessorId(e.target.value)}>
+                    <option value="">Vyber nástupce</option>
+                    {selectedGroup.members.filter((m:any)=>m.id !== data.profile.id).map((m:any)=>(
+                      <option key={m.id} value={m.id}>{m.nickname || m.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {selectedGroup.ownerId === data.profile.id && selectedGroup.members.length === 1 && (
+                <p className="v8-danger-note">Jsi poslední člen. Skupinu můžeš zrušit pomocí „Rozpustit skupinu“.</p>
+              )}
+              <div className="live-form-actions">
+                <Btn variant="secondary" onClick={()=>setModal(null)}>Zůstat ve skupině</Btn>
+                <button type="button" className="v8-danger-button" disabled={selectedGroup.ownerId === data.profile.id && (selectedGroup.members.length === 1 || !groupSuccessorId)} onClick={()=>setGroupDangerStep(2)}>Pokračovat</button>
+              </div>
+            </div>
+          ) : (
+            <div className="v8-danger-dialog">
+              <p>Opravdu chceš odejít ze skupiny <strong>{selectedGroup.name}</strong>? Akci nebude možné jednoduše vrátit.</p>
+              <div className="live-form-actions">
+                <Btn variant="secondary" onClick={()=>setGroupDangerStep(1)}>Zpět</Btn>
+                <button className="v8-danger-button" disabled={busy||offline} onClick={()=>mutate(
+                  ()=>call("leaveGroup",token,selectedGroup.id,groupSuccessorId),
+                  ()=>{setModal(null);setGroupId("");setPersonId("");},"Opouštím skupinu…")}>Ano, opustit skupinu</button>
+              </div>
+            </div>
+          )}
+        </Dialog>
+      )}
+      {modal === "removeGroupMember" && selectedGroup && memberToRemove && (
+        <Dialog title="Odebrat člena" onClose={()=>setModal(null)}>
+          <div className="v8-danger-dialog">
+            <p>Odebrat <strong>{memberToRemove.nickname || memberToRemove.name}</strong> ze skupiny <strong>{selectedGroup.name}</strong>?</p>
+            <p>Člen ztratí přístup ke skupině. Jeho sdílení a rezervace v této skupině budou odstraněny. Jeho vlastní přání a profil se nesmažou.</p>
+            <div className="live-form-actions">
+              <Btn variant="secondary" onClick={()=>setModal(null)}>Zrušit</Btn>
+              <button type="button" className="v8-danger-button" disabled={busy||offline}
+                onClick={()=>mutate(()=>call("removeGroupMember",token,selectedGroup.id,memberToRemove.id),()=>{setModal(null);setMemberToRemove(null);},"Odebírám člena…")}>Odebrat člena</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {modal === "dissolveGroup" && selectedGroup && (
+        <Dialog title="Rozpustit skupinu" onClose={()=>setModal(null)}>
+          <div className="v8-danger-dialog">
+            {selectedGroup.ownerId !== data.profile.id ? (
+              <>
+                <p>Definitivní rozpuštění může potvrdit vlastník skupiny. Jako administrátor můžeš odebrat ostatní členy, ale zakladatele nelze vyhodit.</p>
+                <p>Pokud máš skupinu převzít a zrušit, zakladatel ti musí nejdřív předat vlastnictví při svém odchodu.</p>
+                <div className="live-form-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Rozumím</Btn></div>
+              </>
+            ) : selectedGroup.members.length > 1 ? (
+              <>
+                <p>Nejdřív musíš odebrat ostatní členy skupiny. Zbývá <strong>{selectedGroup.members.length-1}</strong> dalších členů.</p>
+                <p>Vrať se do seznamu členů a použij u každého možnost „Odebrat ze skupiny“.</p>
+                <div className="live-form-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Rozumím</Btn></div>
+              </>
+            ) : groupDangerStep === 1 ? (
+              <>
+                <p><strong>Zrušení skupiny {selectedGroup.name} je nevratné.</strong></p>
+                <p>Odstraní se její členství, sdílení, rezervace, události, pozvánky a skupinové konverzace. Osobní přání uživatelů se nesmažou.</p>
+                <div className="live-form-actions">
+                  <Btn variant="secondary" onClick={()=>setModal(null)}>Ponechat skupinu</Btn>
+                  <button type="button" className="v8-danger-button" onClick={()=>setGroupDangerStep(2)}>Pokračovat ke zrušení</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>Pro definitivní potvrzení napiš přesný název skupiny: <strong>{selectedGroup.name}</strong></p>
+                <input type="text" autoComplete="off" value={groupDangerConfirm} onChange={e=>setGroupDangerConfirm(e.target.value)} placeholder="Název skupiny" aria-label="Potvrzení názvu skupiny" />
+                <div className="live-form-actions">
+                  <Btn variant="secondary" onClick={()=>setGroupDangerStep(1)}>Zpět</Btn>
+                  <button type="button" className="v8-danger-button" disabled={busy||offline||groupDangerConfirm!==selectedGroup.name}
+                    onClick={()=>mutate(()=>call("dissolveGroup",token,selectedGroup.id,groupDangerConfirm),()=>{setModal(null);setGroupId("");setPersonId("");},"Ruším skupinu…")}>Definitivně rozpustit</button>
+                </div>
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
       {modal==='nickname' && nicknameMember && (
         <Dialog title="Přezdívka ve skupině" onClose={()=>setModal(null)}>
           <p>Upravuješ přezdívku pro {nicknameMember.name} ve skupině {selectedGroup?.name}. Jméno v profilu se nezmění.</p>

@@ -6950,3 +6950,22 @@ select:focus-visible {
 .v78-alert-toolbar > span { color:var(--text-muted); font-size:12px; }
 .v78-alert-toolbar .button { min-height:38px; white-space:normal; text-align:center; }
 @media (max-width:480px) { .v78-alert-toolbar { align-items:stretch; flex-direction:column; } .v78-alert-toolbar .button { width:100%; } }
+
+/* V8: zřetelné nevratné akce a dvoukrokové potvrzení */
+.v8-danger-button,.v8-member-remove {
+  min-height:40px;padding:9px 14px;border:1px solid #b65b50;border-radius:9px;
+  color:#a54236;background:transparent;font:inherit;font-size:13px;font-weight:650;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+}
+.v8-danger-button:hover:not(:disabled),.v8-member-remove:hover:not(:disabled) {
+  background:#faeae7;color:#842f27;
+}
+.v8-danger-button:disabled,.v8-member-remove:disabled {opacity:.5;cursor:not-allowed}
+.v8-member-remove {width:100%;margin-top:7px}
+.v8-danger-dialog {display:grid;gap:15px;line-height:1.55}
+.v8-danger-dialog p {margin:0}
+.v8-danger-note {color:#b65b50;font-weight:600}
+.v8-danger-dialog .live-form-actions {margin-top:7px}
+.dark .v8-danger-button,.dark .v8-member-remove {color:#ecad9e;border-color:#c77d71}
+.dark .v8-danger-button:hover:not(:disabled),.dark .v8-member-remove:hover:not(:disabled) {background:#44302d;color:#ffcec4}
+@media (max-width:520px) {.v8-danger-dialog .live-form-actions{flex-wrap:wrap}.v8-danger-dialog .live-form-actions>*{flex:1 1 150px}}
