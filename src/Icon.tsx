@@ -23,9 +23,15 @@ type IconName =
   | "bell"
   | "menu"
   | "close"
-  | "eye";
+  | "eye"
+  | "lightbulb";
 
 const iconPaths: Record<IconName, ReactNode> = {
+  lightbulb: (
+    <>
+      <path d="M9 18h6M10 22h4M9 14.5c-1.6-1-3-2.6-3-5.3a6 6 0 0 1 12 0c0 2.7-1.4 4.3-3 5.3-.8.5-1 1.4-1 2.5h-4c0-1.1-.2-2-1-2.5Z" />
+    </>
+  ),
   home: (
     <>
       <path d="m3 10 9-7 9 7" />
