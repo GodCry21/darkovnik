@@ -561,33 +561,58 @@ function markAlertRead(token, id) {
     return { ok: true };
   });
 }
-/** Spouští se časovým triggerem po 5-15 minutách; odděluje rychlé zápisy od MailApp. */
+/** E-maily nezdržují databázové zápisy. Stav sending:čas je dočasná rezervace.
+ * Po přerušení lze položku bezpečně převzít znovu po 20 minutách.
+ * Při pádu mezi odesláním a potvrzením výjimečně může dojít k duplicitě e-mailu.
+ */
 function sendQueuedAlerts() {
-  return withLock_(() => {
-    const pending = records_("Alerts")
-      .filter((a) => a.emailStatus === "pending")
-      .slice(0, 30);
-    const users = records_("Users");
-    let sent = 0,
-      failed = 0;
+  const claim = withLock_(() => {
+    const now = Date.now();
+    const users = new Map(records_('Users').map(u => [u.id, u]));
+    const pending = records_('Alerts').filter(a => {
+      const st = String(a.emailStatus || '');
+      if (st === 'pending') return true;
+      if (!st.startsWith('sending:')) return false;
+      const since = Number(st.slice(8));
+      return Number.isFinite(since) && now - since > 20 * 60 * 1000;
+    }).slice(0, 5);
+    const jobs = [];
     for (const a of pending) {
-      const u = users.find((x) => x.id === a.userId);
-      try {
-        if (!u) throw Error("Uživatel chybí");
-        const cat=a.category||'changes';
-        if (!emailPrefs_(u)[cat]) {
-          update_('Alerts',a,{emailStatus:'skipped'});continue;
-        }
-        send_(u.email,cat==='messages'?'Nová anonymní zpráva – Dárkovník':cat==='reminders'?'Blíží se událost – Dárkovník':'Upozornění – Dárkovník',a.message);
-        update_("Alerts", a, { emailStatus: "sent" });
-        sent++;
-      } catch (e) {
-        Logger.log("Notifikace " + a.id + ": " + e);
-        failed++;
+      const u = users.get(a.userId);
+      if (!u) { update_('Alerts', a, {emailStatus:'failed'}); continue; }
+      const category = a.category || 'changes';
+      if (!emailPrefs_(u)[category]) {
+        update_('Alerts', a, {emailStatus:'skipped'}); continue;
       }
+      const claimStatus = 'sending:' + now;
+      update_('Alerts', a, {emailStatus:claimStatus});
+      jobs.push({ id:a.id, email:u.email, category, message:a.message, claimStatus });
     }
-    return { sent, failed };
+    return jobs;
   });
+  let sent = 0, failed = 0;
+  for (const job of claim) {
+    let status = 'sent';
+    try {
+      const subject = job.category === 'messages' ? 'Nová anonymní zpráva – Dárkovník' :
+        job.category === 'reminders' ? 'Blíží se událost – Dárkovník' : 'Upozornění – Dárkovník';
+      send_(job.email, subject, job.message);
+      sent++;
+    } catch (e) {
+      status = 'pending';
+      failed++;
+      Logger.log('Odeslání upozornění ' + job.id + ': ' + e);
+    }
+    // Potvrzení provádíme zvlášť a s krátkým zámkem. Pokud selže,
+    // časově omezený claim lze obnovit při příštím běhu.
+    try {
+      withLock_(() => {
+        const a = records_('Alerts').find(x => x.id === job.id);
+        if (a && a.emailStatus === job.claimStatus) update_('Alerts', a, {emailStatus:status});
+      });
+    } catch (e) { Logger.log('Potvrzení upozornění ' + job.id + ': ' + e); }
+  }
+  return {sent, failed, claimed:claim.length};
 }
 function link_() {
   return (
@@ -907,18 +932,37 @@ function sendFeedback(token,kind,body) {
     return {ok:true};
   });
 }
+/** Odeslání feedbacku také nesmí zdržovat ostatní zápisy. */
 function sendQueuedFeedback() {
-  return withLock_(()=>{
-    const owner=PropertiesService.getScriptProperties().getProperty('APP_OWNER_EMAIL');
-    if(!owner){Logger.log('Nastavte APP_OWNER_EMAIL');return {sent:0,missingOwner:true};}
-    let sent=0,failed=0;
+  const owner=PropertiesService.getScriptProperties().getProperty('APP_OWNER_EMAIL');
+  if(!owner){Logger.log('Nastavte APP_OWNER_EMAIL');return {sent:0,missingOwner:true};}
+  const jobs=withLock_(()=>{
+    const now=Date.now();
     const users=new Map(records_('Users').map(x=>[x.id,x]));
-    for(const f of records_('Feedback').filter(x=>x.emailStatus==='pending').slice(0,20)){
-      try{const u=users.get(f.userId);send_(owner,'Zpětná vazba Dárkovník – '+({idea:'Nápad',bug:'Problém',other:'Ostatní'}[f.kind]||f.kind),'Od: '+(u?.name||'Neznámý')+' ('+(u?.email||'')+')\n\n'+f.body);update_('Feedback',f,{emailStatus:'sent'});sent++;}
-      catch(e){Logger.log('Feedback '+f.id+': '+e);failed++;}
-    }
-    return {sent,failed};
+    return records_('Feedback').filter(f=>{
+      const st=String(f.emailStatus||'');
+      return st==='pending'||(st.startsWith('sending:')&&now-Number(st.slice(8))>20*60*1000);
+    }).slice(0,5).map(f=>{
+      const claimStatus='sending:'+now;
+      update_('Feedback',f,{emailStatus:claimStatus});
+      const u=users.get(f.userId);
+      return {id:f.id,claimStatus,kind:f.kind,body:f.body,name:u?.name||'Neznámý',email:u?.email||''};
+    });
   });
+  let sent=0,failed=0;
+  for(const job of jobs){
+    let status='sent';
+    try{
+      send_(owner,'Zpětná vazba Dárkovník – '+({idea:'Nápad',bug:'Problém',other:'Ostatní'}[job.kind]||job.kind),
+        'Od: '+job.name+' ('+job.email+')\n\n'+job.body);
+      sent++;
+    }catch(e){status='pending';failed++;Logger.log('Feedback '+job.id+': '+e);}
+    try{withLock_(()=>{
+      const f=records_('Feedback').find(x=>x.id===job.id);
+      if(f&&f.emailStatus===job.claimStatus)update_('Feedback',f,{emailStatus:status});
+    });}catch(e){Logger.log('Potvrzení feedbacku '+job.id+': '+e);}
+  }
+  return {sent,failed,claimed:jobs.length};
 }
 function createGroup(token, name) {
   return withLock_(() => {
