@@ -382,19 +382,19 @@ function GiftToolbar({
       role="search"
       aria-label="Hledání a filtrování přání"
     >
-      <label className="gift-search">
-        <span className="sr-only">Hledat přání</span>
+      <div className="gift-search">
         <I name="search" size={17} />
         <input
           type="search"
+          aria-label="Hledat přání"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Hledat přání…"
         />
-      </label>
-      <label className="gift-select">
-        <span className="sr-only">Filtrovat přání</span>
+      </div>
+      <div className="gift-select">
         <select
+          aria-label="Filtrovat přání"
           value={filter}
           onChange={(e) => onFilter(e.target.value as GiftFilter)}
         >
@@ -404,10 +404,10 @@ function GiftToolbar({
           <option value="mine">Moje rezervace</option>
           <option value="priority">S prioritou</option>
         </select>
-      </label>
-      <label className="gift-select">
-        <span className="sr-only">Seřadit přání</span>
+      </div>
+      <div className="gift-select">
         <select
+          aria-label="Seřadit přání"
           value={sort}
           onChange={(e) => onSort(e.target.value as GiftSort)}
         >
@@ -418,7 +418,7 @@ function GiftToolbar({
           <option value="name">Název A–Z</option>
           <option value="priority">Podle priority</option>
         </select>
-      </label>
+      </div>
     </div>
   );
 }
@@ -526,11 +526,11 @@ function Product({
         )}
         <div className="product-meta">
           <span>
-            Množství <b>{g.quantity} ks</b>
+            {g.displayKind === 'active' ? 'Zbývá' : g.displayKind === 'received' ? 'Obdrženo' : 'Množství'} <b>{g.displayQuantity ?? g.quantity} ks</b>
           </span>
           <span>
             {owner
-              ? `Dostáno ${g.receivedQuantity || 0} ks`
+              ? (g.displayKind === 'received' ? 'Z již obdržených kusů' : g.displayKind === 'active' ? 'K dispozici pro další dárky' : `Dostáno ${g.receivedQuantity || 0} ks`)
               : g.available > 0
                 ? `Volné ${g.available} ks`
                 : "Vše rezervováno"}
@@ -1096,8 +1096,12 @@ export default function LiveApp() {
         <Avatar name={e.name} />
         <div className="event-copy">
           <strong>{e.name}</strong>
-          <span>
-            {groups.find((g) => g.id === e.groupId)?.name || "Skupina"}
+          <span className="event-groups" title="Skupiny, ve kterých se událost zobrazuje">
+            {Array.from(new Set(
+              (Array.isArray(e.groupIds) && e.groupIds.length ? e.groupIds : [e.groupId])
+                .map((id: string) => groups.find((g) => g.id === id)?.name)
+                .filter(Boolean)
+            )).join(" · ") || "Skupina"}
           </span>
         </div>
         <span className={"status-pill event-kind-" + eventType(e)}>
@@ -1483,47 +1487,46 @@ export default function LiveApp() {
                       <button
                         key={id}
                         className={wishFilter === id ? "active" : ""}
-                        onClick={() => setWishFilter(id)}
+                        onClick={() => { closeRevealMode(); setWishFilter(id); }}
                       >
                         {label}{" "}
                         <span>
-                          {id === "all"
-                            ? own.length
-                            : own.filter((g) =>
-                                id === "done"
-                                  ? Number(g.receivedQuantity) >=
-                                    Number(g.quantity)
-                                  : Number(g.receivedQuantity) <
-                                    Number(g.quantity),
-                              ).length}
+                          {own.filter((g) => id === "done"
+                            ? Number(g.receivedQuantity) > 0
+                            : Number(g.quantity) > Number(g.receivedQuantity || 0)
+                          ).length}
                         </span>
                       </button>
                     ))}
                   </div>
-                  <Btn
-                    variant="ghost"
-                    onClick={() => revealMode ? closeRevealMode() : setModal("revealConfirm")}
-                  >
-                    <I name={revealMode ? "close" : "eye"} size={16}/>
-                    {revealMode ? "Ukončit kontrolu" : "Zkontrolovat stav přání"}
-                  </Btn>
+                  {wishFilter !== "done" && (
+                    <Btn
+                      variant="ghost"
+                      onClick={() => revealMode ? closeRevealMode() : setModal("revealConfirm")}
+                    >
+                      <I name={revealMode ? "close" : "eye"} size={16}/>
+                      {revealMode ? "Ukončit kontrolu" : "Zkontrolovat stav přání"}
+                    </Btn>
+                  )}
                 </div>
                 <div className="v7-own-tools">
-                  <label><span className="sr-only">Hledat moje přání</span><input type="search" value={ownQuery} placeholder="Hledat vlastní přání…" onChange={e=>setOwnQuery(e.target.value)}/></label>
-                  <label><span className="sr-only">Filtrovat podle priority</span><select value={ownPriority} onChange={e=>setOwnPriority(e.target.value)}><option value="all">Všechny priority</option><option value="high">Vysoká</option><option value="medium">Střední</option><option value="low">Nízká</option><option value="none">Bez priority</option></select></label>
-                  <label><span className="sr-only">Řadit přání</span><select value={ownSort} onChange={e=>setOwnSort(e.target.value)}><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option><option value="name">Název A–Z</option><option value="priceAsc">Nejlevnější</option><option value="priceDesc">Nejdražší</option></select></label>
+                  <div><input aria-label="Hledat moje přání" type="search" value={ownQuery} placeholder="Hledat vlastní přání…" onChange={e=>setOwnQuery(e.target.value)}/></div>
+                  <div><select aria-label="Filtrovat podle priority" value={ownPriority} onChange={e=>setOwnPriority(e.target.value)}><option value="all">Všechny priority</option><option value="high">Vysoká</option><option value="medium">Střední</option><option value="low">Nízká</option><option value="none">Bez priority</option></select></div>
+                  <div><select aria-label="Řadit přání" value={ownSort} onChange={e=>setOwnSort(e.target.value)}><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option><option value="name">Název A–Z</option><option value="priceAsc">Nejlevnější</option><option value="priceDesc">Nejdražší</option></select></div>
                 </div>
                 <h2 className="v7-section-heading">{wishFilter==='done'?'Obdržená přání':'Aktuální přání'}</h2>
                 {revealMode && (
                   <div className="reveal-info" role="status">
                     <I name="eye" size={19}/>
-                    <span><strong>Režim kontroly je zapnutý.</strong> Vyber kartu aktuálního nebo již obdrženého přání. Zobrazí se jeho rezervace a nákupy, ostatní zůstanou skryté.</span>
+                    <span><strong>Režim kontroly je zapnutý.</strong> Vyber aktuální přání. Zobrazí se jeho rezervace a nákupy, ostatní zůstanou skryté.</span>
                     <button type="button" onClick={closeRevealMode}>Ukončit</button>
                   </div>
                 )}
                 <div className="product-grid">
                   {own
-                    .filter(g=>wishFilter==='all'||(wishFilter==='done'?Number(g.receivedQuantity)>=Number(g.quantity):Number(g.receivedQuantity)<Number(g.quantity)))
+                    .filter(g => wishFilter === 'done'
+                      ? Number(g.receivedQuantity || 0) > 0
+                      : Number(g.quantity) > Number(g.receivedQuantity || 0))
                     .filter(g=> !ownQuery.trim() || [g.name,g.notes].some(v=>String(v||'').toLocaleLowerCase('cs-CZ').includes(ownQuery.trim().toLocaleLowerCase('cs-CZ'))))
                     .filter(g=>ownPriority==='all'||String(g.priority||'none')===ownPriority)
                     .sort((a,b)=>{
@@ -1541,7 +1544,7 @@ export default function LiveApp() {
                     .map((g) => (
                       <div
                         key={g.id}
-                        className={"reveal-card-wrap" + (revealMode ? " reveal-active" : "") + (revealedStatuses[g.id] ? " reveal-open" : "") + (Number(g.receivedQuantity)>=Number(g.quantity) ? " v7-received-card" : "")}
+                        className={"reveal-card-wrap" + (revealMode ? " reveal-active" : "") + (revealedStatuses[g.id] ? " reveal-open" : "") + (wishFilter === 'done' ? " v7-received-card" : "")}
                         onClick={(event) => {
                           if (!revealMode || revealedStatuses[g.id]) return;
                           // Úpravy, odkazy a tlačítka v produktu fungují normálně.
@@ -1551,7 +1554,12 @@ export default function LiveApp() {
                         }}
                       >
                         <Product
-                          g={g}
+                          g={{...g,
+                            displayQuantity: wishFilter === 'done'
+                              ? Number(g.receivedQuantity || 0)
+                              : Math.max(0, Number(g.quantity) - Number(g.receivedQuantity || 0)),
+                            displayKind: wishFilter === 'done' ? 'received' : 'active'
+                          }}
                           owner
                           groups={groups}
                           onEdit={() => newGift(g)}
@@ -1592,13 +1600,13 @@ export default function LiveApp() {
                         )}
                       </div>
                     ))}
-                  <button className="add-card" onClick={() => newGift()}>
+                  {wishFilter !== 'done' && <button className="add-card" onClick={() => newGift()}>
                     <span>
                       <I name="plus" />
                     </span>
                     <strong>Přidat další přání</strong>
                     <small>Vlož odkaz nebo přidej ručně</small>
-                  </button>
+                  </button>}
                 </div>
               </>
             )}
@@ -2050,7 +2058,8 @@ export default function LiveApp() {
                   description="Spravuj osobní údaje, vzhled aplikace a přihlášení."
                 />
                 <div className="profile-redesign">
-                  <aside className="panel profile-summary">
+                  <div className="profile-left">
+                    <aside className="panel profile-summary">
                     <Avatar
                       name={data.profile.name}
                       avatar={data.profile.avatar}
@@ -2109,7 +2118,50 @@ export default function LiveApp() {
                         <small>Rezervace</small>
                       </div>
                     </div>
-                  </aside>
+                    </aside>
+                    <section className="panel profile-detail">
+                      <h2>
+                        <I name="moon" /> Vzhled aplikace
+                      </h2>
+                      <p>Vyber motiv, který ti nejlépe vyhovuje.</p>
+                      <div className="profile-theme-choices">
+                        {(
+                          [
+                            ["light", "Světlý", "Jasné a čisté rozhraní"],
+                            ["dark", "Tmavý", "Příjemný pro oči večer"],
+                            [
+                              "system",
+                              "Podle systému",
+                              "Přizpůsobí se zařízení",
+                            ],
+                          ] as const
+                        ).map(([value, label, desc]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={theme === value}
+                            className={theme === value ? "selected" : ""}
+                            onClick={() => setTheme(value)}
+                          >
+                            <I
+                              name={
+                                value === "dark"
+                                  ? "moon"
+                                  : value === "light"
+                                    ? "sun"
+                                    : "settings"
+                              }
+                            />
+                            <span>
+                              <strong>{label}</strong>
+                              <small>{desc}</small>
+                            </span>
+                            {theme === value && <I name="check" />}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
                   <div className="profile-right">
                     <section className="panel profile-detail">
                       <h2>
@@ -2153,48 +2205,6 @@ export default function LiveApp() {
                           </Btn>
                         </div>
                       </form>
-                    </section>
-                    <section className="panel profile-detail">
-                      <h2>
-                        <I name="moon" /> Vzhled aplikace
-                      </h2>
-                      <p>Vyber motiv, který ti nejlépe vyhovuje.</p>
-                      <div className="profile-theme-choices">
-                        {(
-                          [
-                            ["light", "Světlý", "Jasné a čisté rozhraní"],
-                            ["dark", "Tmavý", "Příjemný pro oči večer"],
-                            [
-                              "system",
-                              "Podle systému",
-                              "Přizpůsobí se zařízení",
-                            ],
-                          ] as const
-                        ).map(([value, label, desc]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            aria-pressed={theme === value}
-                            className={theme === value ? "selected" : ""}
-                            onClick={() => setTheme(value)}
-                          >
-                            <I
-                              name={
-                                value === "dark"
-                                  ? "moon"
-                                  : value === "light"
-                                    ? "sun"
-                                    : "settings"
-                              }
-                            />
-                            <span>
-                              <strong>{label}</strong>
-                              <small>{desc}</small>
-                            </span>
-                            {theme === value && <I name="check" />}
-                          </button>
-                        ))}
-                      </div>
                     </section>
                     <section className="panel profile-detail">
                       <h2><I name="bell" /> E-mailová upozornění</h2>
@@ -2273,7 +2283,7 @@ export default function LiveApp() {
       {modal === "gift" && (
         <Dialog
           title={current ? "Upravit přání" : "Nové přání"}
-          eyebrow="PŘIDAT NA SEZNAM"
+          eyebrow={current ? "MOJE PŘÁNÍ" : "PŘIDAT NA SEZNAM"}
           wide
           onClose={() => setModal(null)}
         >
@@ -2914,25 +2924,23 @@ export default function LiveApp() {
           <p>
             Vyber přání, která mohou členové skupiny {selectedGroup.name} vidět.
           </p>
-          <div className="live-checklist">
-            {own.map((g) => (
-              <label key={g.id}>
-                <input
-                  type="checkbox"
-                  checked={shareIds.includes(g.id)}
-                  onChange={(e) =>
-                    setShareIds((v) =>
-                      e.target.checked
-                        ? [...v, g.id]
-                        : v.filter((x) => x !== g.id),
-                    )
-                  }
-                />
-                <span>
-                  {g.name} · {money(g.price)}
+          <div className="v7-share-grid" role="group" aria-label="Vyber přání pro sdílení">
+            {own.map((g) => {
+              const selected = shareIds.includes(g.id);
+              return <button key={g.id} type="button"
+                className={"v7-share-tile" + (selected ? " is-shared" : " is-hidden")}
+                aria-pressed={selected}
+                onClick={() => setShareIds(ids => selected ? ids.filter(id => id !== g.id) : [...ids, g.id])}>
+                <span className="v7-share-tile-image">
+                  {g.image ? <img src={g.image} loading="lazy" alt=""/> : <I name="gift" size={27}/>}
                 </span>
-              </label>
-            ))}
+                <span className="v7-share-tile-info">
+                  <strong>{g.name}</strong><small>{money(g.price)}</small>
+                  <span className="v7-share-state">{selected ? '✓ Sdíleno' : 'Nesdíleno'}</span>
+                </span>
+              </button>;
+            })}
+            {own.length === 0 && <p>Zatím nemáš žádná přání ke sdílení.</p>}
           </div>
           <div className="live-form-actions">
             <Btn variant="secondary" onClick={() => setModal(null)}>
