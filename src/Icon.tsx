@@ -22,7 +22,8 @@ type IconName =
   | "arrow"
   | "bell"
   | "menu"
-  | "close";
+  | "close"
+  | "eye";
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: (
@@ -133,6 +134,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  eye: (<><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>),
 };
 
 function Icon({

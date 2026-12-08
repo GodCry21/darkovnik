@@ -39,6 +39,9 @@ type ModalName =
   | "shares"
   | "event"
   | "alerts"
+  | "revealConfirm"
+  | "feedback"
+  | "nickname"
   | null;
 const emptyGift = () => ({
   name: "",
@@ -47,7 +50,8 @@ const emptyGift = () => ({
   image: "",
   quantity: 1,
   notes: "",
-  priority: "none",
+    priority: "none",
+    exactProduct: false,
   groupIds: [] as string[],
 });
 const NAV: [Screen, string, string][] = [
@@ -82,7 +86,7 @@ const eventText = (e: any) =>
     birthday: "Narozeniny",
     nameday: "Jmeniny",
     holiday: "Svátek",
-    giftHoliday: "Svátek s dárky",
+    giftHoliday: "Svátek",
     custom: "Vlastní",
   })[eventType(e)];
 // Bezpečně známé vokativy; u neznámých jmen nezobrazujeme chybný pád.
@@ -464,6 +468,7 @@ function Product({
         ) : (
           <I name="gift" size={39} />
         )}{" "}
+        {g.isNew && <span className="v7-new-gift">Nové</span>}
         {stateTag(g.priority) && (
           <span className="image-badge">{stateTag(g.priority)}</span>
         )}
@@ -495,6 +500,9 @@ function Product({
           )}
         </p>
         <h2>{g.name}</h2>
+        {g.url && <span className={bool(g.exactProduct) ? "product-exact" : "product-inspiration"}>
+          {bool(g.exactProduct) ? "Přesně tento produkt" : "Odkaz pro inspiraci"}
+        </span>}
         <strong className="price">{money(g.price)}</strong>
         {g.notes?.trim() && (
           <div className="product-description">
@@ -687,7 +695,11 @@ export default function LiveApp() {
     userId: "",
   });
   const [showReceived, setShowReceived] = useState(false);
-  const [ownStatus, setOwnStatus] = useState<any>(null);
+  // Souhrnné rezervace jsou citlivé: režim je dočasný a každý stav se načítá zvlášť.
+  const [revealMode, setRevealMode] = useState(false);
+  const [revealedStatuses, setRevealedStatuses] = useState<Record<string, {reserved:number; purchased:number}>>({});
+  const [revealLoadingId, setRevealLoadingId] = useState<string | null>(null);
+  const revealRequestRef = useRef(0);
   const [messageTarget, setMessageTarget] = useState<any>(null);
   const [unread, setUnread] = useState(0);
   const [messagesKey, setMessagesKey] = useState(0);
@@ -698,9 +710,19 @@ export default function LiveApp() {
   const [giftFilter, setGiftFilter] = useState<GiftFilter>("all");
   const [giftSort, setGiftSort] = useState<GiftSort>("newest");
   const [wishFilter, setWishFilter] = useState<"all" | "active" | "done">(
-    "all",
+    "active",
   );
+  const [ownQuery,setOwnQuery] = useState("");
+  const [ownPriority,setOwnPriority] = useState("all");
+  const [ownSort,setOwnSort] = useState("newest");
   const [savingImage, setSavingImage] = useState(false);
+  const [nicknameMember, setNicknameMember] = useState<any>(null);
+  const [nicknameDraft, setNicknameDraft] = useState("");
+  const [feedbackKind,setFeedbackKind] = useState("idea");
+  const [feedbackBody,setFeedbackBody] = useState("");
+  const [mailDraft,setMailDraft] = useState<Record<string,boolean>|null>(null);
+  const [newSeenLocally,setNewSeenLocally] = useState<string[]>([]);
+
   const lastSync = useRef(0),
     syncingRef = useRef(false);
   useEffect(() => {
@@ -734,6 +756,8 @@ export default function LiveApp() {
       try {
         const result = await call("dashboard", t);
         setData(result);
+        // Po úspěšné synchronizaci znovu respektujeme serverový stav nových přání.
+        setNewSeenLocally([]);
         writeCached(t, result);
         lastSync.current = Date.now();
         setError("");
@@ -817,6 +841,8 @@ export default function LiveApp() {
     setError("");
     try {
       await fn();
+      // Po změně dat nezobrazujeme dříve načtené tajné souhrny.
+      setRevealedStatuses({});
       await refresh(token, true);
       after?.();
       setNotice("Změny byly uloženy.");
@@ -834,6 +860,7 @@ export default function LiveApp() {
     setToken("");
     setData(null);
     setScreen("overview");
+    closeRevealMode();
     call("logoutSession", t).catch(() => {});
   };
   const groups: any[] = data?.groups || [],
@@ -845,6 +872,14 @@ export default function LiveApp() {
   const selectedGroup = groups.find((g) => g.id === groupId),
     person = selectedGroup?.members?.find((m: any) => m.id === personId);
 
+  const openGroup = (id:string) => {
+    setGroupId(id);setPersonId("");resetGiftTools();
+    // Snapshot nových přání zůstává v aktuálně otevřeném pohledu viditelný.
+    if (!newSeenLocally.includes(id)) {
+      setNewSeenLocally(v=>[...v,id]);
+      if(navigator.onLine)call("markGroupSeen",token,id).catch(()=>setNewSeenLocally(v=>v.filter(x=>x!==id)));
+    }
+  };
   const resetGiftTools = () => {
     setGiftSearch("");
     setGiftFilter("all");
@@ -896,6 +931,12 @@ export default function LiveApp() {
         return true;
       })
       .sort((a, b) => {
+        if (giftSort === "newest" && selectedGroup) {
+          const newIds = new Set(selectedGroup.newWishIds || []);
+          const aNew = newIds.has(a.id) ? 1 : 0;
+          const bNew = newIds.has(b.id) ? 1 : 0;
+          if (aNew !== bNew) return bNew - aNew;
+        }
         if (giftSort === "name")
           return String(a.name).localeCompare(String(b.name), "cs-CZ");
         if (giftSort === "priority")
@@ -925,6 +966,12 @@ export default function LiveApp() {
   }, [groups.length, groups.length === 1 ? groups[0]?.id : null]);
 
   const go = (s: Screen) => {
+    if(s === "groups" && groups.length===1 && !personId) {
+      if(!newSeenLocally.includes(groups[0].id)) {
+        setNewSeenLocally(v=>[...v,groups[0].id]);
+        if(navigator.onLine)call('markGroupSeen',token,groups[0].id).catch(()=>setNewSeenLocally(v=>v.filter(x=>x!==groups[0].id)));
+      }
+    }
     setScreen(s);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
@@ -971,6 +1018,9 @@ export default function LiveApp() {
     setModal("event");
   };
   const openReservation = (g: any) => {
+    if(Number(g.quantity)===1 && Number(g.available)>0 && (g.groupIds||[]).length===1) {
+      mutate(()=>call('reserveGift',token,g.id,g.groupIds[0],1));return;
+    }
     setCurrent(g);
     setQuantity(1);
     setReserveGroup(
@@ -980,20 +1030,42 @@ export default function LiveApp() {
     );
     setModal("reserve");
   };
-  const changeOwnStatus = async () => {
-    if (ownStatus) {
-      setOwnStatus(null);
+  const closeRevealMode = () => {
+    revealRequestRef.current += 1; // Ignoruje pozdě doručené odpovědi.
+    setRevealMode(false);
+    setRevealedStatuses({});
+    setRevealLoadingId(null);
+  };
+  const revealGiftStatus = async (giftId: string) => {
+    if (!revealMode || revealLoadingId || revealedStatuses[giftId]) return;
+    if (offline) {
+      setError("Pro kontrolu stavu přání je potřeba připojení k internetu.");
       return;
     }
-    setBusy(true);
+    const requestId = ++revealRequestRef.current;
+    setRevealLoadingId(giftId);
     try {
-      setOwnStatus(await call("ownGiftStatuses", token));
+      // Backend autorizuje vlastníka a nevrací údaje o kupujících.
+      const result = await call("ownGiftStatuses", token, giftId);
+      if (requestId !== revealRequestRef.current) return;
+      setRevealedStatuses((old) => ({
+        ...old,
+        [giftId]: {
+          reserved: Number(result.reserved) || 0,
+          purchased: Number(result.purchased) || 0,
+        },
+      }));
     } catch (e: any) {
-      setError(e.message);
+      if (requestId === revealRequestRef.current) {
+        setError(e.message || "Stav přání se nepodařilo načíst.");
+      }
     } finally {
-      setBusy(false);
+      if (requestId === revealRequestRef.current) setRevealLoadingId(null);
     }
   };
+  useEffect(() => {
+    if (screen !== "wishes") closeRevealMode();
+  }, [screen]);
   const listEvents = useMemo(
     () =>
       events
@@ -1092,6 +1164,7 @@ export default function LiveApp() {
               <I name={icon} />
               <span>{label}</span>
               {id === "messages" && unread > 0 && <b>{unread}</b>}
+              {id === "groups" && groups.reduce((n,g)=>n+(newSeenLocally.includes(g.id)?0:Number(g.unreadWishCount)||0),0)>0 && <b>{groups.reduce((n,g)=>n+(newSeenLocally.includes(g.id)?0:Number(g.unreadWishCount)||0),0)}</b>}
             </button>
           ))}
         </nav>
@@ -1392,8 +1465,7 @@ export default function LiveApp() {
                   <div className="tabs">
                     {(
                       [
-                        ["all", "Všechna"],
-                        ["active", "Aktivní"],
+                        ["active", "Aktuální"],
                         ["done", "Obdržená"],
                       ] as const
                     ).map(([id, label]) => (
@@ -1417,46 +1489,95 @@ export default function LiveApp() {
                       </button>
                     ))}
                   </div>
-                  <Btn variant="ghost" onClick={changeOwnStatus}>
-                    {ownStatus ? "Skrýt rezervace" : "Odhalit rezervace"}
+                  <Btn
+                    variant="ghost"
+                    onClick={() => revealMode ? closeRevealMode() : setModal("revealConfirm")}
+                  >
+                    <I name={revealMode ? "close" : "eye"} size={16}/>
+                    {revealMode ? "Ukončit kontrolu" : "Zkontrolovat stav přání"}
                   </Btn>
                 </div>
-                {ownStatus && (
-                  <div className="live-notice">
-                    Zobrazuješ souhrn rezervací svých přání. Identita kupujících
-                    zůstává skrytá.
+                <div className="v7-own-tools">
+                  <label><span className="sr-only">Hledat moje přání</span><input type="search" value={ownQuery} placeholder="Hledat vlastní přání…" onChange={e=>setOwnQuery(e.target.value)}/></label>
+                  <label><span className="sr-only">Filtrovat podle priority</span><select value={ownPriority} onChange={e=>setOwnPriority(e.target.value)}><option value="all">Všechny priority</option><option value="high">Vysoká</option><option value="medium">Střední</option><option value="low">Nízká</option><option value="none">Bez priority</option></select></label>
+                  <label><span className="sr-only">Řadit přání</span><select value={ownSort} onChange={e=>setOwnSort(e.target.value)}><option value="newest">Nejnovější</option><option value="oldest">Nejstarší</option><option value="name">Název A–Z</option><option value="priceAsc">Nejlevnější</option><option value="priceDesc">Nejdražší</option></select></label>
+                </div>
+                <h2 className="v7-section-heading">{wishFilter==='done'?'Obdržená přání':'Aktuální přání'}</h2>
+                {revealMode && (
+                  <div className="reveal-info" role="status">
+                    <I name="eye" size={19}/>
+                    <span><strong>Režim kontroly je zapnutý.</strong> Vyber kartu přání, jehož rezervace chceš zobrazit. Ostatní zůstávají skrytá.</span>
+                    <button type="button" onClick={closeRevealMode}>Ukončit</button>
                   </div>
                 )}
                 <div className="product-grid">
                   {own
-                    .filter(
-                      (g) =>
-                        wishFilter === "all" ||
-                        (wishFilter === "done"
-                          ? Number(g.receivedQuantity) >= Number(g.quantity)
-                          : Number(g.receivedQuantity) < Number(g.quantity)),
-                    )
+                    .filter(g=>wishFilter==='done'?Number(g.receivedQuantity)>=Number(g.quantity):Number(g.receivedQuantity)<Number(g.quantity))
+                    .filter(g=> !ownQuery.trim() || [g.name,g.notes].some(v=>String(v||'').toLocaleLowerCase('cs-CZ').includes(ownQuery.trim().toLocaleLowerCase('cs-CZ'))))
+                    .filter(g=>ownPriority==='all'||String(g.priority||'none')===ownPriority)
+                    .sort((a,b)=>{
+                      if(ownSort==='name')return String(a.name).localeCompare(String(b.name),'cs-CZ');
+                      if(ownSort==='priceAsc'||ownSort==='priceDesc'){
+                        const av=a.price===''?null:Number(String(a.price).replace(',','.'));
+                        const bv=b.price===''?null:Number(String(b.price).replace(',','.'));
+                        if(av===null)return bv===null?0:1;
+                        if(bv===null)return -1;
+                        return ownSort==='priceAsc'?av-bv:bv-av;
+                      }
+                      const diff=Date.parse(b.createdAt||'')-Date.parse(a.createdAt||'');
+                      return ownSort==='newest'?(diff||0):-(diff||0);
+                    })
                     .map((g) => (
-                      <div key={g.id}>
+                      <div
+                        key={g.id}
+                        className={"reveal-card-wrap" + (revealMode ? " reveal-active" : "") + (revealedStatuses[g.id] ? " reveal-open" : "") + (Number(g.receivedQuantity)>=Number(g.quantity) ? " v7-received-card" : "")}
+                        onClick={(event) => {
+                          if (!revealMode || revealedStatuses[g.id]) return;
+                          // Úpravy, odkazy a tlačítka v produktu fungují normálně.
+                          const target = event.target as HTMLElement;
+                          if (target.closest("button, a, input, select, textarea")) return;
+                          revealGiftStatus(g.id);
+                        }}
+                      >
                         <Product
                           g={g}
                           owner
                           groups={groups}
                           onEdit={() => newGift(g)}
                           onReceive={() => {
-                            setCurrent(g);
-                            setQuantity(Number(g.receivedQuantity) || 0);
-                            setModal("received");
+                            if(Number(g.quantity)===1) {
+                              mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1));
+                            } else {
+                              setCurrent(g);
+                              setQuantity(Number(g.receivedQuantity)||0);
+                              setModal('received');
+                            }
                           }}
                           onReserve={() => {}}
                           onMessage={() => {}}
                           onManage={() => {}}
                         />
-                        {ownStatus && (
-                          <p className="live-caption">
-                            Rezervováno: {ownStatus[g.id]?.reserved || 0} ks ·
-                            Nakoupeno: {ownStatus[g.id]?.purchased || 0} ks
-                          </p>
+                        {revealMode && !revealedStatuses[g.id] && (
+                          <button
+                            type="button"
+                            className="reveal-card-action"
+                            disabled={revealLoadingId !== null || offline}
+                            onClick={() => revealGiftStatus(g.id)}
+                          >
+                            <I name="eye" size={16}/>
+                            {revealLoadingId === g.id ? "Načítám stav…" : "Zobrazit stav tohoto přání"}
+                          </button>
+                        )}
+                        {revealMode && revealedStatuses[g.id] && (
+                          <div className="reveal-status-detail" aria-live="polite">
+                            <strong>Stav přání</strong>
+                            <div className="reveal-status-counts">
+                              <span><b>{revealedStatuses[g.id].reserved}</b> Rezervováno</span>
+                              <span><b>{revealedStatuses[g.id].purchased}</b> Nakoupeno</span>
+                              <span><b>{Math.max(0, Number(g.quantity) - Number(g.receivedQuantity || 0) - revealedStatuses[g.id].reserved - revealedStatuses[g.id].purchased)}</b> Volné</span>
+                            </div>
+                            <small>Jména kupujících zůstávají skrytá.</small>
+                          </div>
                         )}
                       </div>
                     ))}
@@ -1476,7 +1597,7 @@ export default function LiveApp() {
                   eyebrow="SPOLEČNÉ SEZNAMY"
                   title={
                     person
-                      ? `Přání: ${person.name}`
+                      ? `Přání: ${person.nickname || person.name}`
                       : selectedGroup?.name || "Moje skupiny"
                   }
                   description={
@@ -1532,15 +1653,13 @@ export default function LiveApp() {
                         key={g.id}
                         className="panel live-group-card"
                         onClick={() => {
-                          setGroupId(g.id);
-                          setPersonId("");
-                          resetGiftTools();
+                          openGroup(g.id);
                         }}
                       >
                         <div className="group-symbol">
                           <I name="users" size={27} />
                         </div>
-                        <h2>{g.name}</h2>
+                        <h2>{g.name} {Number(g.unreadWishCount)>0 && !newSeenLocally.includes(g.id) && <span className="v7-unread-count">+{g.unreadWishCount}</span>}</h2>
                         <p>{g.description || "Společný seznam přání"}</p>
                         <span>
                           {g.members.length} členů ·{" "}
@@ -1571,7 +1690,7 @@ export default function LiveApp() {
                               setModal("shares");
                             }}
                           >
-                            Spravovat sdílení
+                            Moje přání ve skupině
                           </Btn>
                           {selectedGroup.role === "admin" && (
                             <>
@@ -1599,12 +1718,13 @@ export default function LiveApp() {
                           {selectedGroup.members.map((m: any) => (
                             <div key={m.id} className="panel live-member">
                               <button onClick={() => selectPerson(m.id)}>
-                                <Avatar name={m.name} avatar={m.avatar} />
+                                <Avatar name={m.nickname || m.name} avatar={m.avatar} />
                                 <span>
                                   <strong>
-                                    {m.name}
+                                    {m.nickname || m.name}
                                     {m.id === data.profile.id ? " (ty)" : ""}
                                   </strong>
+                                  {m.nickname && <small className="v7-legal-name">{m.name}</small>}
                                   <small>
                                     {m.role === "admin"
                                       ? "Administrátor"
@@ -1615,6 +1735,11 @@ export default function LiveApp() {
                                   Zobrazit přání <I name="chevron" size={14} />
                                 </span>
                               </button>
+                              {(m.id===data.profile.id || selectedGroup.role==='admin') && (
+                                <button type="button" className="v7-nickname-link" onClick={()=>{
+                                  setNicknameMember(m);setNicknameDraft(m.nickname||'');setModal('nickname');
+                                }}>Upravit přezdívku</button>
+                              )}
                               {selectedGroup.ownerId === data.profile.id &&
                                 m.id !== data.profile.id && (
                                   <select
@@ -1655,7 +1780,7 @@ export default function LiveApp() {
                           ).map((g) => (
                             <Product
                               key={g.id}
-                              g={g}
+                              g={{...g,ownerName:selectedGroup.members.find((m:any)=>m.id===g.ownerId)?.nickname || g.ownerName, isNew:(selectedGroup.newWishIds||[]).includes(g.id)}}
                               owner={false}
                               groups={groups}
                               onEdit={() => {}}
@@ -1717,14 +1842,13 @@ export default function LiveApp() {
                           ).map((g) => (
                             <Product
                               key={g.id}
-                              g={g}
+                              g={{...g,ownerName:person.nickname || g.ownerName, isNew:(selectedGroup.newWishIds||[]).includes(g.id)}}
                               owner={person.id === data.profile.id}
                               groups={groups}
                               onEdit={() => newGift(g)}
                               onReceive={() => {
-                                setCurrent(g);
-                                setQuantity(Number(g.receivedQuantity) || 0);
-                                setModal("received");
+                                if(Number(g.quantity)===1)mutate(()=>call('markReceived',token,g.id,Number(g.receivedQuantity)>=1?0:1));
+                                else {setCurrent(g);setQuantity(Number(g.receivedQuantity)||0);setModal('received');}
                               }}
                               onReserve={() => openReservation(g)}
                               onMessage={() =>
@@ -1880,7 +2004,7 @@ export default function LiveApp() {
                           birthday: "Narozeniny",
                           nameday: "Jmeniny",
                           holiday: "Svátek",
-                          giftHoliday: "Svátek s dárky",
+                          giftHoliday: "Svátek",
                           custom: "Vlastní",
                         }[k]
                       }
@@ -2062,6 +2186,30 @@ export default function LiveApp() {
                       </div>
                     </section>
                     <section className="panel profile-detail">
+                      <h2><I name="bell" /> E-mailová upozornění</h2>
+                      <p>Vyber si, které zprávy ti mají chodit na e-mail.</p>
+                      <div className="v7-email-prefs">
+                        <label className="v7-email-pref"><input type="checkbox" checked readOnly disabled/><span><strong>Pozvánky do skupin</strong><small>Vždy zapnuto</small></span></label>
+                        {([
+                          ['messages','Anonymní zprávy'],['changes','Změny rezervovaných přání'],
+                          ['reminders','Připomínky událostí'],['followup','Po proběhlé události'],
+                          ['newWishes','Nová přání ve skupinách']
+                        ] as const).map(([key,label])=>{
+                          const prefs=mailDraft||data.emailPrefs||{};
+                          return <label className="v7-email-pref" key={key}>
+                            <input type="checkbox" checked={prefs[key]===true} onChange={e=>setMailDraft(v=>({...data.emailPrefs,...v,[key]:e.target.checked}))}/>
+                            <span>{label}</span>
+                          </label>;
+                        })}
+                      </div>
+                      <Btn disabled={busy||offline||!mailDraft} onClick={()=>mutate(()=>call('saveEmailPreferences',token,mailDraft),()=>setMailDraft(null))}>Uložit upozornění</Btn>
+                    </section>
+                    <section className="panel profile-detail">
+                      <h2><I name="message" /> Nápad nebo problém?</h2>
+                      <p>Pomoz nám Dárkovník zlepšit. Zpráva se odešle provozovateli aplikace.</p>
+                      <Btn variant="secondary" onClick={()=>{setFeedbackKind('idea');setFeedbackBody('');setModal('feedback');}}>Napsat zpětnou vazbu</Btn>
+                    </section>
+                    <section className="panel profile-detail">
                       <h2>Účet</h2>
                       <p>
                         Odhlášením ukončíš aktuální relaci na tomto zařízení.
@@ -2087,11 +2235,30 @@ export default function LiveApp() {
             <span>
               <I name={icon} size={20} />
               {id === "messages" && unread > 0 && <i />}
+              {id === "groups" && groups.some(g=>Number(g.unreadWishCount)>0 && !newSeenLocally.includes(g.id)) && <i />}
             </span>
             <small>{label === "Moje přání" ? "Přání" : label}</small>
           </button>
         ))}
       </nav>
+      {modal==='nickname' && nicknameMember && (
+        <Dialog title="Přezdívka ve skupině" onClose={()=>setModal(null)}>
+          <p>Upravuješ přezdívku pro {nicknameMember.name} ve skupině {selectedGroup?.name}. Jméno v profilu se nezmění.</p>
+          <Field title="Přezdívka"><input value={nicknameDraft} maxLength={50} placeholder={nicknameMember.name} onChange={e=>setNicknameDraft(e.target.value)}/></Field>
+          <div className="live-form-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Zrušit</Btn>
+            <Btn disabled={busy||offline} onClick={()=>mutate(()=>call('setGroupNickname',token,groupId,nicknameMember.id,nicknameDraft),()=>setModal(null))}>Uložit</Btn></div>
+        </Dialog>
+      )}
+      {modal==='feedback' && (
+        <Dialog title="Nápad nebo problém?" onClose={()=>setModal(null)}>
+          <form onSubmit={e=>{e.preventDefault();mutate(()=>call('sendFeedback',token,feedbackKind,feedbackBody),()=>setModal(null));}}>
+            <Field title="Typ zprávy"><select value={feedbackKind} onChange={e=>setFeedbackKind(e.target.value)}><option value="idea">Nápad</option><option value="bug">Problém</option><option value="other">Ostatní</option></select></Field>
+            <Field title="Tvoje zpráva"><textarea required minLength={5} maxLength={2000} rows={6} value={feedbackBody} onChange={e=>setFeedbackBody(e.target.value)} placeholder="Co bychom měli vylepšit?"/></Field>
+            <p className="live-caption">Zpráva nebude anonymní. Uvidí ji provozovatel Dárkovníku.</p>
+            <div className="live-form-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Zrušit</Btn><Btn type="submit" disabled={busy||offline}>Odeslat</Btn></div>
+          </form>
+        </Dialog>
+      )}
       {modal === "gift" && (
         <Dialog
           title={current ? "Upravit přání" : "Nové přání"}
@@ -2189,6 +2356,10 @@ export default function LiveApp() {
                     />
                   </Field>
                 </div>
+                <label className="v7-exact-choice">
+                  <input type="checkbox" checked={bool(draft.exactProduct)} onChange={e=>setDraft((d:any)=>({...d,exactProduct:e.target.checked}))}/>
+                  <span><strong>Chci přesně tento produkt</strong><small>Jinak je odkaz jen pro inspiraci a můžeš dostat podobný dárek.</small></span>
+                </label>
                 <Field title="Priorita">
                   <select
                     value={draft.priority || "none"}
@@ -2727,7 +2898,7 @@ export default function LiveApp() {
         </Dialog>
       )}
       {modal === "shares" && selectedGroup && (
-        <Dialog title="Sdílení přání" onClose={() => setModal(null)}>
+        <Dialog title="Moje přání ve skupině" onClose={() => setModal(null)}>
           <p>
             Vyber přání, která mohou členové skupiny {selectedGroup.name} vidět.
           </p>
@@ -2877,6 +3048,22 @@ export default function LiveApp() {
               </Btn>
             </div>
           </form>
+        </Dialog>
+      )}
+      {modal === "revealConfirm" && (
+        <Dialog
+          title="Zkontrolovat stav přání?"
+          eyebrow="SOUKROMÍ PŘÁNÍ"
+          onClose={() => setModal(null)}
+        >
+          <div className="reveal-confirm-body">
+            <p>Můžeš zjistit, zda si někdo vybrané přání rezervoval nebo koupil. Můžeš tím přijít o překvapení.</p>
+            <p>Po potvrzení se zvýrazní tvoje karty. <strong>Stav se zobrazí až po kliknutí na konkrétní přání.</strong> Identita kupujících zůstane skrytá.</p>
+            <div className="reveal-confirm-actions">
+              <Btn variant="secondary" onClick={() => setModal(null)}>Zrušit</Btn>
+              <Btn onClick={() => {setRevealedStatuses({}); setRevealMode(true); setModal(null);}}>Pokračovat</Btn>
+            </div>
+          </div>
         </Dialog>
       )}
       {modal === "alerts" && (

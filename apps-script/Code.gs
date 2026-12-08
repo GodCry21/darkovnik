@@ -8,6 +8,7 @@ const HEADERS = {
     "createdAt",
     "googleSub",
     "avatar",
+    "emailPrefs",
   ],
   Groups: [
     "id",
@@ -21,7 +22,7 @@ const HEADERS = {
     "namedaysEnabled",
     "holidaysSelected",
   ],
-  Members: ["id", "groupId", "userId", "role", "createdAt"],
+  Members: ["id", "groupId", "userId", "role", "createdAt", "nickname"],
   Invites: [
     "id",
     "groupId",
@@ -43,8 +44,9 @@ const HEADERS = {
     "notes",
     "createdAt",
     "priority",
+    "exactProduct",
   ],
-  Shares: ["id", "giftId", "groupId"],
+  Shares: ["id", "giftId", "groupId", "createdAt"],
   Reservations: [
     "id",
     "giftId",
@@ -73,11 +75,14 @@ const HEADERS = {
     "createdAt",
     "readAt",
     "emailStatus",
+    "category",
   ],
   Sessions: ["id", "userId", "tokenHash", "expiresAt", "createdAt"],
   Conversations: ["id", "senderId", "recipientId", "groupId", "giftId", "createdAt", "updatedAt", "closedAt", "blockedAt"],
   Messages: ["id", "conversationId", "authorId", "body", "createdAt", "readAt"],
   MessageReports: ["id", "conversationId", "reporterId", "reason", "createdAt"],
+  GroupReads: ["id", "userId", "groupId", "lastSeenAt"],
+  Feedback: ["id", "userId", "kind", "body", "createdAt", "emailStatus"],
 };
 const ROLE = ["member", "admin"];
 const ID_RE = /^[a-zA-Z0-9_-]{8,100}$/;
@@ -131,23 +136,55 @@ function setup() {
   Logger.log("Datový sešit: " + ss.getUrl());
   Logger.log("HOTOVO – nasaďte webovou aplikaci.");
 }
-/** VÝVOJOVÝ RESET V4: vytvoří zcela nový sešit a nastaví ho jako aktivní.
- * Starý sešit zůstane na Google Disku beze změny, ale aplikace již jeho data nečte.
- * Po resetu se všichni uživatelé znovu přihlásí přes Google.
- * Spouštějte pouze ručně v editoru Apps Scriptu, nikdy přes veřejné API.
+/** PRODUKČNÍ MIGRACE V7: nikdy nepřepíná SHEET_ID a nemaže data.
+ * Nejdříve spusťte previewV7Migration() a zkontrolujte výstup.
+ * migrateProductionV7() vytvoří kopii CELÉHO sešitu před úpravou hlaviček.
  */
-function createFreshDatabaseV6() {
-  const props = PropertiesService.getScriptProperties();
-  const previous = props.getProperty("SHEET_ID") || "";
-  const ss = SpreadsheetApp.create("Dárkovník V6 – vývojová databáze");
-  props.setProperty("SHEET_ID", ss.getId());
-  currentSpreadsheet_ = null;
-  currentSpreadsheetId_ = "";
-  memoRecords_ = {};
-  holidayOptionsMemo_ = null;
-  setup();
-  Logger.log("NOVÁ DATABÁZE: " + ss.getUrl());
-  if (previous) Logger.log("PŮVODNÍ ID (zachované): " + previous);
+function previewV7Migration() {
+  const id = PropertiesService.getScriptProperties().getProperty("SHEET_ID");
+  if (!id) throw Error("Chybí produkční SHEET_ID. Nic se nezměnilo.");
+  const ss = SpreadsheetApp.openById(id);
+  const changes = [];
+  for (const [name, columns] of Object.entries(HEADERS)) {
+    const sh = ss.getSheetByName(name);
+    if (!sh) { changes.push({sheet:name,action:"CREATE",columns}); continue; }
+    const width = sh.getLastColumn();
+    const old = width ? sh.getRange(1,1,1,width).getDisplayValues()[0] : [];
+    for (let i=0;i<Math.min(old.length,columns.length);i++) {
+      if (old[i] && old[i]!==columns[i])
+        throw Error("Neodpovídá pořadí sloupců: "+name+" / "+(i+1)+". Migrace zastavena.");
+    }
+    if (old.length>columns.length && old.slice(columns.length).some(Boolean))
+      throw Error("Neznámé sloupce na konci "+name+". Migrace zastavena.");
+    if (old.length<columns.length)
+      changes.push({sheet:name,action:"APPEND_COLUMNS",columns:columns.slice(old.length),rows:sh.getLastRow()});
+  }
+  Logger.log(JSON.stringify({spreadsheetId:id,changes}));
+  return {spreadsheetId:id,changes};
+}
+function migrateProductionV7() {
+  return withLock_(() => {
+    const plan = previewV7Migration();
+    const props = PropertiesService.getScriptProperties();
+    if (!plan.changes.length) return {ok:true,alreadyMigrated:true};
+    const backup = DriveApp.getFileById(plan.spreadsheetId)
+      .makeCopy("Dárkovník ZÁLOHA před V7 " + Utilities.formatDate(new Date(),"Europe/Prague","yyyy-MM-dd HH-mm-ss"));
+    Logger.log("ZÁLOHA: " + backup.getUrl());
+    const ss = SpreadsheetApp.openById(plan.spreadsheetId);
+    for (const item of plan.changes) {
+      let sheet = ss.getSheetByName(item.sheet);
+      if (!sheet) sheet = ss.insertSheet(item.sheet);
+      const columns = HEADERS[item.sheet];
+      if (sheet.getMaxColumns && sheet.getMaxColumns()<columns.length)
+        sheet.insertColumnsAfter(sheet.getMaxColumns(),columns.length-sheet.getMaxColumns());
+      columns.forEach((column,i)=>sheet.getRange(1,i+1).setValue(column));
+      sheet.setFrozenRows(1);
+    }
+    props.setProperty("V7_LAST_BACKUP_ID", backup.getId());
+    props.setProperty("DASHBOARD_VERSION", Utilities.getUuid());
+    memoRecords_={};
+    return {ok:true,backupUrl:backup.getUrl(),changes:plan.changes.length};
+  });
 }
 /** Spusťte jednou ručně v editoru Apps Scriptu po autorizaci.
  * Pouze správa triggerů tohoto projektu; existující cizí triggery nemaže.
@@ -155,6 +192,7 @@ function createFreshDatabaseV6() {
 function setupTriggers() {
   const desired = [
     ["sendQueuedAlerts", 10],
+    ["sendQueuedFeedback", 10],
     ["sendReminders", 60],
   ];
   const existing = ScriptApp.getProjectTriggers();
@@ -214,7 +252,7 @@ function records_(name) {
   ));
 }
 /** Invalidation is global: all users sharing groups see a fresh version after a write. */
-const DASHBOARD_TABLES_ = new Set(['Users','Groups','Members','Invites','Gifts','Shares','Reservations','Events','Alerts','NameDays']);
+const DASHBOARD_TABLES_ = new Set(['Users','Groups','Members','Invites','Gifts','Shares','Reservations','Events','Alerts','NameDays','GroupReads']);
 function invalidateDashboard_(table) {
   if (DASHBOARD_TABLES_.has(table))
     PropertiesService.getScriptProperties().setProperty('DASHBOARD_VERSION', Utilities.getUuid());
@@ -476,10 +514,33 @@ function group_(id) {
   require_(g, "Skupina nenalezena.");
   return g;
 }
-function send_(to, subject, body) {
-  MailApp.sendEmail({ to, subject, body, name: "Dárkovník" });
+function mailEscape_(s) {
+  return String(s||"").replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
 }
-function alertBuyer_(userId, giftId, message) {
+function send_(to, subject, body) {
+  const appUrl=link_();
+  const safeUrl=/^https:\/\//.test(appUrl)?appUrl:"";
+  const html='<div style="font-family:Arial,sans-serif;background:#f6f6f2;padding:30px">'+
+    '<div style="max-width:530px;margin:auto;background:#fff;border:1px solid #dedfd9;border-radius:12px;padding:32px">'+
+    '<div style="font-size:19px;font-weight:bold;color:#315444">Dárkovník</div>'+
+    '<h2 style="font-size:22px;color:#20241f">'+mailEscape_(subject)+'</h2>'+
+    '<p style="color:#343b35;line-height:1.6;white-space:pre-line">'+mailEscape_(body)+'</p>'+
+    (safeUrl?'<p style="margin:26px 0"><a href="'+mailEscape_(safeUrl)+'" style="background:#3e6553;color:#fff;text-decoration:none;padding:12px 19px;border-radius:7px">Otevřít Dárkovník</a></p>':'')+
+    '<hr style="border:0;border-top:1px solid #e6e8e4;margin-top:30px"/><small style="color:#6c726b">Tato zpráva je automaticky odeslaná aplikací Dárkovník.</small></div></div>';
+  MailApp.sendEmail({to,subject,body:body+'\n\n'+appUrl,htmlBody:html,name:"Dárkovník"});
+}
+const DEFAULT_MAIL_PREFS_={messages:true,changes:true,reminders:true,followup:true,newWishes:false};
+function emailPrefs_(u) {
+  try {return {...DEFAULT_MAIL_PREFS_,...JSON.parse(u.emailPrefs||'{}')};}
+  catch(e) {return {...DEFAULT_MAIL_PREFS_};}
+}
+function saveEmailPreferences(token, prefs) {
+  const u=user_(token);
+  require_(prefs&&typeof prefs==='object'&&!Array.isArray(prefs),'Neplatné nastavení.');
+  const next={};for(const k of Object.keys(DEFAULT_MAIL_PREFS_))next[k]=prefs[k]===true;
+  return withLock_(()=>{update_('Users',u,{emailPrefs:JSON.stringify(next)});return {ok:true,emailPrefs:next,invites:true};});
+}
+function alertBuyer_(userId, giftId, message, category="changes") {
   add_("Alerts", {
     id: uid_(),
     userId,
@@ -488,6 +549,7 @@ function alertBuyer_(userId, giftId, message) {
     createdAt: now_(),
     readAt: "",
     emailStatus: "pending",
+    category,
   });
 }
 function markAlertRead(token, id) {
@@ -512,11 +574,11 @@ function sendQueuedAlerts() {
       const u = users.find((x) => x.id === a.userId);
       try {
         if (!u) throw Error("Uživatel chybí");
-        send_(
-          u.email,
-          "Upozornění na přání – Dárkovník",
-          a.message + "\n\n" + link_(),
-        );
+        const cat=a.category||'changes';
+        if (!emailPrefs_(u)[cat]) {
+          update_('Alerts',a,{emailStatus:'skipped'});continue;
+        }
+        send_(u.email,cat==='messages'?'Nová anonymní zpráva – Dárkovník':cat==='reminders'?'Blíží se událost – Dárkovník':'Upozornění – Dárkovník',a.message);
         update_("Alerts", a, { emailStatus: "sent" });
         sent++;
       } catch (e) {
@@ -532,6 +594,26 @@ function link_() {
     PropertiesService.getScriptProperties().getProperty("APP_URL") ||
     "odkaz na aplikaci vám předá správce skupiny"
   );
+}
+
+function dedupeEvents_(events) {
+  const seen=new Map(),output=[];
+  for(const e of events){
+    const kind=e.kind||'custom';
+    const date=String(e.date||'').slice(0,10);
+    // Narozeniny a jmeniny pouze podle osoby; nikoli podle shodného jména.
+    const key=(kind==='birthday'||kind==='nameday')&&e.userId ? kind+'|'+e.userId+'|'+date.slice(5) :
+      (kind==='holiday'&&e.automatic ? 'holiday|'+date.slice(5)+'|'+String(e.name).toLowerCase() :
+      'id|'+e.id);
+    if(!seen.has(key)) {
+      const x={...e,groupIds:[e.groupId]};seen.set(key,x);output.push(x);
+    } else {
+      const x=seen.get(key);
+      if(!x.groupIds.includes(e.groupId))x.groupIds.push(e.groupId);
+      if(String(e.isGifted).toLowerCase()==='true')x.isGifted=true;
+    }
+  }
+  return output;
 }
 function dashboard(token) {
   const u = user_(token);
@@ -599,11 +681,23 @@ function dashboard(token) {
     if (!reservationsByGift.has(r.giftId)) reservationsByGift.set(r.giftId, []);
     reservationsByGift.get(r.giftId).push(r);
   }
+  const groupSeenAt = new Map(records_('GroupReads').filter(x=>x.userId===u.id).map(x=>[x.groupId,x.lastSeenAt]));
+  const newByGroup = new Map();
+  for(const share of shares){
+    const gift=giftsById.get(share.giftId);
+    if(!gift||gift.ownerId===u.id||Number(gift.receivedQuantity)>=Number(gift.quantity))continue;
+    if(!share.createdAt)continue; // staré sdílení se zpětně neoznačí jako nové
+    if(share.createdAt <= (groupSeenAt.get(share.groupId)||'1970-01-01'))continue;
+    if(!newByGroup.has(share.groupId))newByGroup.set(share.groupId,new Set());
+    newByGroup.get(share.groupId).add(share.giftId);
+  }
   const myGroups = members
     .filter((m) => m.userId === u.id)
     .map((m) => ({
       ...clean_(groupsById.get(m.groupId)),
       role: m.role,
+      unreadWishCount:(newByGroup.get(m.groupId)||new Set()).size,
+      newWishIds:[...(newByGroup.get(m.groupId)||new Set())],
       members: (membersByGroup.get(m.groupId) || []).map((y) => {
         const x = usersById.get(y.userId);
         return {
@@ -613,6 +707,7 @@ function dashboard(token) {
           birthday: x.birthday,
           avatar: x.avatar || "",
           role: y.role,
+          nickname: y.nickname || "",
         };
       }),
       pendingInvites:
@@ -642,6 +737,7 @@ function dashboard(token) {
     .filter(
       (g) =>
         g.ownerId !== u.id &&
+        Number(g.receivedQuantity)<Number(g.quantity) &&
         (sharesByGift.get(g.id) || []).some((s) => groupsIds.has(s.groupId)),
     )
     .map((g) => {
@@ -655,7 +751,7 @@ function dashboard(token) {
         groupIds: (sharesByGift.get(g.id) || [])
           .filter((s) => groupsIds.has(s.groupId))
           .map((s) => s.groupId),
-        available: Math.max(0, Number(g.quantity) - taken),
+        available: Math.max(0, Number(g.quantity) - Math.max(taken,Number(g.receivedQuantity)||0)),
         reserved: taken,
         purchased,
         ownerName: (usersById.get(g.ownerId) || {}).name || "",
@@ -716,6 +812,7 @@ function dashboard(token) {
   }
   const response = {
     profile: clean_(u),
+    emailPrefs:emailPrefs_(u),
     groups: myGroups,
     holidayOptions,
     myGifts,
@@ -726,10 +823,7 @@ function dashboard(token) {
       .map(clean_)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 30),
-    events: events
-      .filter((e) => groupsIds.has(e.groupId))
-      .map(clean_)
-      .concat(autoEvents),
+    events: dedupeEvents_(events.filter(e=>groupsIds.has(e.groupId)).map(clean_).concat(autoEvents)),
   };
   if (dashboardCache) {
     const json = JSON.stringify(response);
@@ -741,18 +835,18 @@ function dashboard(token) {
   return response;
 }
 
-/** Ověření pouze agregovaných stavů vlastních přání. Volá se explicitně po kliknutí na odhalení. */
-function ownGiftStatuses(token) {
-  const u = user_(token),
-    gifts = records_("Gifts").filter((g) => g.ownerId === u.id),
-    allowed = new Set(gifts.map((g) => g.id)),
-    result = {};
-  for (const g of gifts) result[g.id] = { reserved: 0, purchased: 0 };
-  for (const r of records_("Reservations"))
-    if (allowed.has(r.giftId)) {
-      const status = r.status === "purchased" ? "purchased" : "reserved";
-      result[r.giftId][status] += Number(r.quantity) || 0;
-    }
+/** Vrací stav jediného vlastního přání; nikdy nevrací identitu kupujících. */
+function ownGiftStatuses(token, giftId) {
+  const u = user_(token);
+  require_(giftId && typeof giftId === "string", "Vyberte konkrétní přání.");
+  const gift = records_("Gifts").find((g) => g.id === giftId);
+  require_(gift && gift.ownerId === u.id, "Přání neexistuje nebo k němu nemáte přístup.");
+  const result = { reserved: 0, purchased: 0 };
+  for (const r of records_("Reservations")) {
+    if (r.giftId !== giftId) continue;
+    const status = r.status === "purchased" ? "purchased" : "reserved";
+    result[status] += Number(r.quantity) || 0;
+  }
   return result;
 }
 function cancelInvite(token, id) {
@@ -779,6 +873,51 @@ function saveProfile(token, data) {
     );
     update_("Users", u, { name, birthday, avatar: image_(data.avatar) });
     return { ok: true };
+  });
+}
+
+function markGroupSeen(token,groupId) {
+  return withLock_(()=>{
+    const u=user_(token);require_(member_(u.id,groupId),'Nejste členem skupiny.');
+    const found=records_('GroupReads').find(x=>x.userId===u.id&&x.groupId===groupId);
+    const when=now_();
+    if(found) update_('GroupReads',found,{lastSeenAt:when});
+    else add_('GroupReads',{id:uid_(),userId:u.id,groupId,lastSeenAt:when});
+    return {ok:true};
+  });
+}
+function setGroupNickname(token,groupId,userId,nickname) {
+  return withLock_(()=>{
+    const u=user_(token);const actor=member_(u.id,groupId);
+    const member=member_(userId,groupId);
+    require_(actor&&member,'Členství nenalezeno.');
+    require_(u.id===userId||actor.role==='admin','Nelze změnit přezdívku jiného člena.');
+    update_('Members',member,{nickname:str_(nickname,50)});
+    return {ok:true};
+  });
+}
+function sendFeedback(token,kind,body) {
+  return withLock_(()=>{
+    const u=user_(token);
+    require_(['idea','bug','other'].includes(kind),'Neplatný typ zpětné vazby.');
+    const message=str_(body,2000);require_(message.length>=5,'Napište alespoň 5 znaků.');
+    const recent=records_('Feedback').filter(x=>x.userId===u.id&&Date.now()-Date.parse(x.createdAt)<86400000);
+    require_(recent.length<5,'Denní limit zpětné vazby byl dosažen.');
+    add_('Feedback',{id:uid_(),userId:u.id,kind,body:message,createdAt:now_(),emailStatus:'pending'});
+    return {ok:true};
+  });
+}
+function sendQueuedFeedback() {
+  return withLock_(()=>{
+    const owner=PropertiesService.getScriptProperties().getProperty('APP_OWNER_EMAIL');
+    if(!owner){Logger.log('Nastavte APP_OWNER_EMAIL');return {sent:0,missingOwner:true};}
+    let sent=0,failed=0;
+    const users=new Map(records_('Users').map(x=>[x.id,x]));
+    for(const f of records_('Feedback').filter(x=>x.emailStatus==='pending').slice(0,20)){
+      try{const u=users.get(f.userId);send_(owner,'Zpětná vazba Dárkovník – '+({idea:'Nápad',bug:'Problém',other:'Ostatní'}[f.kind]||f.kind),'Od: '+(u?.name||'Neznámý')+' ('+(u?.email||'')+')\n\n'+f.body);update_('Feedback',f,{emailStatus:'sent'});sent++;}
+      catch(e){Logger.log('Feedback '+f.id+': '+e);failed++;}
+    }
+    return {sent,failed};
   });
 }
 function createGroup(token, name) {
@@ -921,7 +1060,7 @@ function setGroupShares(token, groupId, ids) {
     const prev = new Set(existing.map((x) => x.giftId));
     ids
       .filter((x) => !prev.has(x))
-      .forEach((giftId) => add_("Shares", { id: uid_(), giftId, groupId }));
+      .forEach((giftId) => add_("Shares", { id: uid_(), giftId, groupId, createdAt:now_() }));
     return { ok: true };
   });
 }
@@ -1069,7 +1208,8 @@ function saveGift(token, data) {
       image = url_(data.image),
       price = str_(data.price, 90),
       notes = str_(data.notes, 1000),
-      priority = ['none','low','medium','high'].includes(String(data.priority||'none')) ? String(data.priority||'none') : 'none';
+      priority = ['none','low','medium','high'].includes(String(data.priority||'none')) ? String(data.priority||'none') : 'none',
+      exactProduct = data.exactProduct === true || String(data.exactProduct)==='true';
     require_(!price || (/^\d+(?:[.,]\d{1,2})?$/.test(price) && Number(price.replace(',','.')) >= 0), "Cena musí být nezáporné číslo.");
     require_(name, "Název dárku je povinný.");
     let gift,
@@ -1093,9 +1233,9 @@ function saveGift(token, data) {
         gift.url !== url ||
         gift.image !== image ||
         gift.price !== price ||
-        gift.notes !== notes || gift.priority !== priority ||
+        gift.notes !== notes || gift.priority !== priority || (String(gift.exactProduct)==="true") !== exactProduct ||
         Number(gift.quantity) !== quantity;
-      update_("Gifts", gift, { name, quantity, url, image, price, notes, priority });
+      update_("Gifts", gift, { name, quantity, url, image, price, notes, priority, exactProduct });
       if (changed) {
         const buyers = records_("Reservations").filter(
           (r) => r.giftId === gift.id,
@@ -1122,6 +1262,7 @@ function saveGift(token, data) {
         price,
         notes,
         priority,
+        exactProduct,
         receivedQuantity: 0,
         createdAt: now_(),
       });
@@ -1139,11 +1280,15 @@ function saveGift(token, data) {
       .filter((x) => !newGroups.includes(x.groupId))
       .reverse()
       .forEach((x) => remove_("Shares", x));
-    newGroups
-      .filter((id) => !old.some((x) => x.groupId === id))
-      .forEach((groupId) =>
-        add_("Shares", { id: uid_(), giftId: gift.id, groupId }),
-      );
+    for (const groupId of newGroups.filter(id=>!old.some(x=>x.groupId===id))) {
+      add_("Shares", { id: uid_(), giftId: gift.id, groupId, createdAt:now_() });
+      // Nová přání: pouze vnitřní upozornění + volitelný e-mail dle preferencí.
+      // Počítadlo na kartě skupiny nezávisí na e-mailové frontě.
+      for(const m of records_('Members').filter(x=>x.groupId===groupId&&x.userId!==u.id)){
+        if(emailPrefs_(records_('Users').find(x=>x.id===m.userId)||{}).newWishes)
+          alertBuyer_(m.userId,gift.id,'Ve skupině „'+group_(groupId).name+'“ je nové přání.', 'newWishes');
+      }
+    }
     return { id: gift.id, ok: true };
   });
 }
@@ -1169,6 +1314,7 @@ function reserveGift(token, giftId, groupId, quantity) {
     const u = user_(token),
       g = gift_(giftId);
     require_(g.ownerId !== u.id, "Svůj dárek nemůžete rezervovat.");
+    require_(Number(g.receivedQuantity)<Number(g.quantity), "Přání už bylo obdrženo.");
     require_(member_(u.id, groupId), "Nejste členem skupiny.");
     require_(
       records_("Shares").some(
@@ -1539,8 +1685,15 @@ function sendReminders() {
           const person = users.find((x) => x.id === r.buyerId),
             gift = gifts.find((g) => g.id === r.giftId);
           if (!person) continue;
-          const key = "before:" + e.id + ":" + eventDate + ":" + r.id;
+          const key = "before:"+eventDate+":"+(e.userId||e.name)+":"+r.buyerId+":"+r.giftId;
           if (notices.some((n) => n.key === key)) continue;
+          // Při migraci nesmí být znovu odeslané připomínky se starým klíčem.
+          if(notices.some(n=>String(n.key).startsWith('before:')&&String(n.key).endsWith(':'+eventDate+':'+r.id))) {
+            add_('Notices',{id:uid_(),key,sentAt:now_()});notices.push({key});continue;
+          }
+          if (!emailPrefs_(person).reminders) {
+            add_("Notices", {id:uid_(),key,sentAt:now_()});notices.push({key});continue;
+          }
           send_(
             person.email,
             "Připomínka dárku – " + e.name,
@@ -1556,12 +1709,19 @@ function sendReminders() {
               link_(),
           );
           add_("Notices", { id: uid_(), key, sentAt: now_() });
+          notices.push({key});
           sent++;
         }
       }
       if (delta === -1 && target && matching.length) {
-        const key = "after:" + e.id + ":" + eventDate + ":" + target.id;
+          const key = "after:" + eventDate + ":" + (e.userId||e.name) + ":" + target.id;
         if (notices.some((n) => n.key === key)) continue;
+        if(notices.some(n=>String(n.key).startsWith('after:')&&String(n.key).endsWith(':'+eventDate+':'+target.id))) {
+          add_('Notices',{id:uid_(),key,sentAt:now_()});notices.push({key});continue;
+        }
+        if (!emailPrefs_(target).followup) {
+          add_("Notices", {id:uid_(),key,sentAt:now_()});notices.push({key});continue;
+        }
         send_(
           target.email,
           "Potvrzení dárků – " + e.name,
@@ -1571,6 +1731,7 @@ function sendReminders() {
             link_(),
         );
         add_("Notices", { id: uid_(), key, sentAt: now_() });
+        notices.push({key});
         sent++;
       }
     }
@@ -1651,7 +1812,7 @@ function createConversation(token, recipientId, groupId, giftId, firstMessage) {
     require_(active.length<12,'Dosáhli jste denního limitu nových konverzací.');
     const c=add_('Conversations',{id:uid_(),senderId:u.id,recipientId,groupId,giftId:giftId||'',createdAt:now_(),updatedAt:now_(),closedAt:'',blockedAt:''});
     add_('Messages',{id:uid_(),conversationId:c.id,authorId:u.id,body,createdAt:now_(),readAt:''});
-    alertBuyer_(recipientId, giftId||'', 'Máš novou anonymní zprávu v Dárkovníku.');
+    alertBuyer_(recipientId, giftId||'', 'Máš novou anonymní zprávu v Dárkovníku.','messages');
     return {id:c.id,ok:true};
   });
 }
@@ -1672,7 +1833,7 @@ function sendMessage(token,id,text) {
     require_(messages.length<10,'Posíláte příliš mnoho zpráv.');
     const m=add_('Messages',{id:uid_(),conversationId:id,authorId:u.id,body,createdAt:now_(),readAt:''});
     update_('Conversations',c,{updatedAt:m.createdAt});
-    alertBuyer_(u.id===c.senderId?c.recipientId:c.senderId,c.giftId||'', 'Máš novou zprávu v anonymní konverzaci v Dárkovníku.');
+    alertBuyer_(u.id===c.senderId?c.recipientId:c.senderId,c.giftId||'', 'Máš novou zprávu v anonymní konverzaci v Dárkovníku.','messages');
     return {ok:true,id:m.id};
   });
 }

@@ -22,6 +22,7 @@ const ctx={console,Map,Set,Date,JSON,Math,Number,String,RegExp,Object,Array,Erro
  LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})},
  Utilities:{getUuid:()=>`00000000-0000-4000-8000-${String(++counter).padStart(12,'0')}`,formatDate:(d,tz,fmt)=>`${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`,computeDigest:(_,token)=>[...crypto.createHash('sha256').update(token).digest()],base64EncodeWebSafe:x=>Buffer.from(x).toString('base64url'),DigestAlgorithm:{SHA_256:'SHA_256'},base64Decode:x=>[...Buffer.from(x,'base64')]},
  Logger:{log:()=>{}},MailApp:{sendEmail:message=>sentEmails.push(message)},
+ DriveApp:{getFileById:id=>({makeCopy:name=>({getUrl:()=>`https://drive.example/backup-${id}`,getId:()=>`backup-${id}`})})},
 };
 vm.createContext(ctx);vm.runInContext(source,ctx);
 const invoke=(name,...args)=>vm.runInContext(`${name}.apply(null,__args__)`,Object.assign(ctx,{__args__:args}));
@@ -56,6 +57,15 @@ check('own dashboard does not disclose buyers',()=>{
  assert(!JSON.stringify(x.myGifts).includes(bob));
  assert.equal(x.myGifts[0].name,'Sluchátka');
 });
+check('single wish status requires owner and returns aggregates only',()=>{
+ expectReject(()=>invoke('ownGiftStatuses',tokens.alice),/Vyberte konkrétní přání/);
+ expectReject(()=>invoke('ownGiftStatuses',tokens.bob,gift),/nemáte přístup/);
+ const summary=invoke('ownGiftStatuses',tokens.alice,gift);
+ assert.equal(summary.reserved,1);
+ assert.equal(summary.purchased,0);
+ assert.deepEqual(Object.keys(summary).sort(),['purchased','reserved']);
+ assert(!JSON.stringify(summary).includes(bob));
+});
 check('anonymous conversation hides sender identity from recipient',()=>{
  thread=invoke('createConversation',tokens.bob,alice,group,gift,'Vyhovují bílé?').id;
  const view=invoke('conversations',tokens.alice);
@@ -77,5 +87,61 @@ check('reporting is saved once',()=>{
  invoke('reportConversation',tokens.alice,thread,'Nevhodné');
  expectReject(()=>invoke('reportConversation',tokens.alice,thread,'Znovu'),/nahlášena/);
  assert.equal(invoke('records_','MessageReports').length,1)
+});
+check('V7 exact-product choice and received wish visibility',()=>{
+ const x=invoke('saveGift',tokens.alice,{name:'Přesná kniha',quantity:1,exactProduct:true,groupIds:[group]});
+ assert.equal(invoke('records_','Gifts').find(g=>g.id===x.id).exactProduct,'true');
+ invoke('markReceived',tokens.alice,x.id,1);
+ assert(!invoke('dashboard',tokens.bob).visibleGifts.some(g=>g.id===x.id));
+});
+check('V7 group nicknames respect membership permissions',()=>{
+ invoke('setRole',tokens.alice,group,bob,'member');
+ invoke('setGroupNickname',tokens.bob,group,bob,'Bobík');
+ expectReject(()=>invoke('setGroupNickname',tokens.bob,group,alice,'Přepsat'),/přezdívku/);
+ invoke('setGroupNickname',tokens.alice,group,bob,'Boby');
+ assert.equal(invoke('dashboard',tokens.bob).groups[0].members.find(m=>m.id===bob).nickname,'Boby');
+});
+check('V7 new wishes count per group, then acknowledge only selected group',()=>{
+ const before=invoke('dashboard',tokens.bob).groups[0].unreadWishCount;
+ invoke('saveGift',tokens.alice,{name:'Nové přání',quantity:1,groupIds:[group]});
+ const after=invoke('dashboard',tokens.bob).groups[0];
+ assert(after.unreadWishCount>before);assert(after.newWishIds.length>0);
+ invoke('markGroupSeen',tokens.bob,group);
+ assert.equal(invoke('dashboard',tokens.bob).groups[0].unreadWishCount,0);
+});
+check('V7 recipient email choices are stored independently from invitations',()=>{
+ const p=invoke('saveEmailPreferences',tokens.alice,{messages:false,changes:false,reminders:false,followup:false,newWishes:true});
+ assert.equal(p.emailPrefs.messages,false);assert.equal(p.invites,true);
+ assert.equal(invoke('dashboard',tokens.alice).emailPrefs.messages,false);
+});
+check('V7 feedback is queued only for configured app owner',()=>{
+ invoke('sendFeedback',tokens.alice,'idea','Skvělý nápad na vylepšení');
+ assert.equal(invoke('sendQueuedFeedback').missingOwner,true);
+ props.set('APP_OWNER_EMAIL','owner@example.com');
+ assert.equal(invoke('sendQueuedFeedback').sent,1);
+ assert(sentEmails.some(x=>x.to==='owner@example.com'&&String(x.htmlBody).includes('Dárkovník')));
+});
+check('V7 deduplicates automatic events of a person and holiday, but not distinct people',()=>{
+ const x=invoke('dedupeEvents_',[
+ {id:'1',kind:'birthday',userId:alice,date:'1990-01-02',groupId:'g1',name:'Alice'},
+ {id:'2',kind:'birthday',userId:alice,date:'1990-01-02',groupId:'g2',name:'Alice'},
+ {id:'3',kind:'birthday',userId:bob,date:'1990-01-02',groupId:'g2',name:'Bob'},
+ {id:'4',kind:'holiday',automatic:true,date:'2026-12-24',groupId:'g1',name:'Vánoce',isGifted:false},
+ {id:'5',kind:'holiday',automatic:true,date:'2026-12-24',groupId:'g2',name:'Vánoce',isGifted:true}
+ ]);
+ assert.equal(x.length,3);assert.equal(x[0].groupIds.length,2);assert.equal(x[2].isGifted,true);
+});
+check('V7 production migration is previewable, additive and makes a backup',()=>{
+ const gifts=db.get('Gifts');const oldSize=gifts.rows[0].length;
+ // Simulate previous production schema: remove only new trailing columns.
+ gifts.rows.forEach(row=>row.splice(oldSize-1,1));
+ db.delete('GroupReads');db.delete('Feedback');
+ const before=JSON.stringify(gifts.rows.slice(1));
+ const plan=invoke('previewV7Migration');assert(plan.changes.length>=3);
+ assert.equal(JSON.stringify(gifts.rows.slice(1)),before);assert(!db.has('GroupReads'));
+ const migrated=invoke('migrateProductionV7');assert(migrated.ok);assert(migrated.backupUrl.includes('backup'));
+ assert(db.has('GroupReads'));assert(db.has('Feedback'));
+ assert.equal(gifts.rows[0].at(-1),'exactProduct');
+ assert.equal(invoke('previewV7Migration').changes.length,0);
 });
 console.log(`${tests} backend integration tests passed (in-memory Google Sheets mock).`);

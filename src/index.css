@@ -6199,3 +6199,53 @@ select:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+
+/* V7 – volitelné odhalování souhrnu konkrétního přání */
+.reveal-info {
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:13px 15px;margin-bottom:16px;border:1px solid var(--primary);
+  border-radius:10px;background:var(--primary-soft);color:var(--text);font-size:13px;
+}
+.reveal-info > span { flex:1 1 260px;line-height:1.55; }
+.reveal-info > button { border:1px solid var(--primary);color:var(--primary);border-radius:8px;padding:8px 12px;font-weight:650; }
+.reveal-card-wrap { min-width:0; border-radius:12px; }
+.reveal-card-wrap.reveal-active > .product-card { border:2px solid var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 12%,transparent);cursor:pointer; }
+.reveal-card-wrap.reveal-active:hover > .product-card { box-shadow:0 0 0 4px color-mix(in srgb,var(--primary) 22%,transparent); }
+.reveal-card-wrap.reveal-open > .product-card { border-bottom-left-radius:0;border-bottom-right-radius:0; }
+.reveal-card-action {display:flex;justify-content:center;align-items:center;gap:8px;width:100%;margin-top:7px;padding:11px 9px;border-radius:8px;border:1px dashed var(--primary);background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;}
+.reveal-card-action:disabled {opacity:.55;cursor:wait;}
+.reveal-status-detail {background:var(--surface);border:1px solid var(--primary);border-top:0;border-radius:0 0 10px 10px;padding:13px;color:var(--text);}
+.reveal-status-detail > strong {display:block;margin-bottom:10px;font-size:13px;}
+.reveal-status-counts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;}
+.reveal-status-counts span {min-width:0;display:grid;gap:4px;padding:8px 4px;text-align:center;border-radius:7px;background:var(--surface-muted);font-size:10px;color:var(--text-muted);overflow-wrap:anywhere;}
+.reveal-status-counts b {font-size:19px;color:var(--text);font-variant-numeric:tabular-nums;}
+.reveal-status-detail small {display:block;margin-top:10px;color:var(--text-muted);font-size:11px;}
+.reveal-confirm-body {display:grid;gap:16px;font-size:14px;line-height:1.6;color:var(--text);}
+.reveal-confirm-body p {margin:0;}
+.reveal-confirm-actions {display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:7px;}
+@media (max-width:420px) { .reveal-status-counts {gap:4px;} .reveal-status-counts span {font-size:9px;} }
+
+/* Dárkovník V7 — consistent controls and status cues */
+.v7-unread-count{display:inline-flex;align-items:center;justify-content:center;min-width:23px;padding:3px 6px;border-radius:20px;background:#b9523f;color:#fff;font-size:12px;vertical-align:middle;margin-left:7px}
+.v7-new-gift{position:absolute;top:10px;right:10px;background:#3e6553;color:#fff;font-size:11px;font-weight:700;border-radius:5px;padding:5px 8px;z-index:2}
+.product-exact,.product-inspiration{display:block;width:fit-content;margin:6px 0 7px;font-size:11px;font-weight:700;border-radius:5px;padding:4px 7px;background:var(--primary-soft);color:var(--primary)}
+.product-inspiration{background:var(--surface-muted);color:var(--text-muted)}
+.v7-exact-choice,.v7-email-pref{display:flex;align-items:flex-start;gap:11px;padding:12px;border:1px solid var(--line);border-radius:9px;margin-bottom:16px;cursor:pointer}
+.v7-exact-choice input,.v7-email-pref input{accent-color:var(--primary);width:18px;height:18px;flex-shrink:0;margin-top:3px}
+.v7-exact-choice span,.v7-email-pref span{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.v7-exact-choice small,.v7-email-pref small{font-size:11px;color:var(--text-muted);line-height:1.5}
+.v7-email-prefs{display:grid;gap:8px;margin:17px 0}.v7-email-pref{margin:0}.v7-nickname-link{font-size:12px;color:var(--primary);border-radius:7px;text-align:left;padding:7px 10px}.v7-nickname-link:hover{background:var(--primary-soft)}
+.v7-legal-name{font-size:11px;color:var(--text-muted)}
+/* Nativní select má jednotnou geometrii a kontrast v obou motivech. */
+.app-shell select,.app-shell input[type="search"]{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);padding:9px 12px;font:inherit;color-scheme:light}
+.dark .app-shell select,.dark .app-shell input[type="search"]{color-scheme:dark;background:var(--surface);color:var(--text)}
+.dark .app-shell select option,.dark .app-shell select optgroup{background:#202421;color:#f0f1ed}
+.app-shell select option{background:#fff;color:#20241f}
+/* iPhone a menší Androidy: dva sloupce od 360 px */
+@media (min-width:360px) and (max-width:699px){.product-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.product-grid>*{min-width:0}.product-content{padding:10px}.product-image{height:clamp(120px,36vw,190px)}.product-content h2{font-size:13px;overflow-wrap:anywhere}.live-card-actions{flex-wrap:wrap}.live-card-actions .button{min-width:0;white-space:normal}}
+
+.v7-own-tools{display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(150px,1fr) minmax(150px,1fr);gap:10px;margin:15px 0 25px}.v7-own-tools label{min-width:0}.v7-own-tools input,.v7-own-tools select{width:100%;height:43px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 11px}.v7-section-heading{font-size:19px;margin:10px 0 18px;font-weight:650}
+@media(max-width:750px){.v7-own-tools{grid-template-columns:repeat(2,minmax(0,1fr))}.v7-own-tools label:first-child{grid-column:1/-1}}
+
+.v7-received-card{opacity:.82}.v7-received-card .product-card{border-color:var(--primary);background:color-mix(in srgb,var(--primary-soft) 26%,var(--surface))}.v7-received-card .product-content:before{content:"Obdrženo";display:block;width:fit-content;margin-bottom:5px;border-radius:5px;padding:4px 8px;background:var(--primary-soft);color:var(--primary);font-size:11px;font-weight:700}
